@@ -284,7 +284,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
                 "tool_calls": [{"id": "call-test", "type": "function",
                                 "function": {"name": "read_freight_evidence", "arguments": "{}"}}]}}]}
         final = {"id": "gen-final", "model": "openai/gpt-4o-mini", "choices": [{"finish_reason": "stop",
-                 "message": {"content": '{"tools":["read_freight_evidence"]}'}}]}
+                 "message": {"content": "The freight evidence is available."}}]}
         url = f"/case/{case}/ask"
 
         def provider(model, messages, tools, choice):
@@ -302,6 +302,8 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
                 response = await self.client.post(url, data=form)
                 self.assertIn("Live OpenRouter agent", response.text)
                 self.assertIn("gen-final", response.text)
+                self.assertIn("Server ordered", response.text)
+                self.assertNotIn("<h1>Agent answer</h1>", response.text)
                 self.assertIn("call-test", response.text)
                 self.assertIn("DEMO-FR@1#", response.text)
                 self.assertEqual(remote.call_count, 2)
@@ -311,4 +313,8 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("Live OpenRouter agent", response.text)
                 self.assertIn("unavailable, duplicate or invalid tool", response.text)
                 self.assertEqual(remote.call_count, 1)
+        dashboard = (await self.client.get("/observability")).text
+        for value in ("Interactive agent activity", "1 live tool runs", "1 provider fallbacks", "gen-final", "call-test"):
+            self.assertIn(value, dashboard)
+        self.assertNotIn(form["question"], dashboard)
         self.assertEqual(len(store.history("accounting", case)), 1)

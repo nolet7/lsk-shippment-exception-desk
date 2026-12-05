@@ -32,6 +32,20 @@ def record(case, outcome, run=None, journal=None):
                             "proposal": proposed,
                             "cited": sum(bool(f["citation"]) for f in agent["facts"]),
                             "agreement": human == proposed if human in {"hold", "ready_for_review"} else None})
+    write_event(case, outcome, reports)
+
+
+def record_chat(case, role, revision, elapsed_ms, result):
+    receipt = result.get("receipt") or {}
+    passages = {f["citation"] for r in result.get("reports", []) for f in r["facts"] if f["citation"]}
+    detail = {"role": role, "revision": revision, "ms": elapsed_ms, "trace": result.get("trace", []),
+              "model": receipt.get("served_model") or result.get("configured_model"),
+              "provider_id": receipt.get("request_id"), "assembly": receipt.get("assembly"),
+              "reason": result.get("model_note"), "passages": sorted(passages)}
+    write_event(case, "chat: " + result.get("outcome", "local"), [detail])
+
+
+def write_event(case, outcome, reports):
     try:
         with closing(database()) as db, db:
             db.execute("INSERT INTO events(shipment,outcome,reports) VALUES (?,?,?)",

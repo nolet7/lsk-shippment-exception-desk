@@ -20,7 +20,7 @@ def step(model, messages, tools, choice):
     return response.json()
 
 
-def run(model, question, capabilities, execute):
+def run(model, question, capabilities, execute, trace):
     if not CALL_SLOTS.acquire(blocking=False):
         raise ReviewRequired("The model is busy. Use the local evidence below.")
     try:
@@ -35,9 +35,8 @@ def run(model, question, capabilities, execute):
             {"role": "user", "content": question},
         ]
         reports = {}
-        trace = []
         for round_number in range(3):
-            choice = ("required", "auto", "none")[round_number]
+            choice = "none" if set(reports) == set(capabilities) or round_number == 2 else "required"
             envelope = step(model, messages, tools, choice)
             result = envelope["choices"][0]
             message = result["message"]
@@ -66,13 +65,23 @@ def run(model, question, capabilities, execute):
                 continue
             if result["finish_reason"] != "stop":
                 raise ReviewRequired("The model stopped before completing the investigation.")
-            final = json.loads(message["content"])
-            order = final["tools"]
-            if set(final) != {"tools"} or not isinstance(order, list) or len(order) != len(capabilities) or (
-                    set(order) != set(reports) or set(order) != set(capabilities)):
-                raise ReviewRequired("The live answer did not cover the requested evidence tools.")
-            return [reports[name] for name in order], trace, {"request_id": envelope.get("id"),
-                                                               "served_model": envelope.get("model")}
+            if set(reports) != set(capabilities):
+                raise ReviewRequired("The model did not execute all requested evidence tools.")
+            content = message.get("content")
+            order = None
+            if isinstance(content, str):
+                try:
+                    final = json.loads(content)
+                except ValueError:
+                    final = None
+                if isinstance(final, dict):
+                    order = final.get("tools")
+            valid = (isinstance(order, list) and len(order) == len(reports)
+                     and all(isinstance(name, str) for name in order) and set(order) == set(reports))
+            if not valid:
+                order = list(reports)
+            return [reports[name] for name in order], {"request_id": envelope.get("id"),
+                    "served_model": envelope.get("model"), "assembly": "Model ordered" if valid else "Server ordered"}
         raise ReviewRequired("The model did not finish within its tool-call budget.")
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ReviewRequired("Live model unavailable or returned an invalid tool response.") from exc

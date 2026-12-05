@@ -34,7 +34,7 @@ def answer(s, role, question, journal, context=""):
     if ACTIONS.search(question):
         return {"message": "I can explain the evidence and recommend a next step. Record corrections or approvals in "
                            "the appropriate departmental register. Finance owns billing and payable decisions.",
-                "facts": [], "lines": [], "reports": []}
+                "facts": [], "lines": [], "reports": [], "outcome": "redirected"}
     topics = {name for name, pattern in TOPICS.items() if re.search(pattern, question, re.IGNORECASE)}
     if not topics and re.fullmatch(r"(why|what evidence (?:supports that|should i check)|what should i do next)[?.! ]*",
                                    question, re.IGNORECASE):
@@ -67,15 +67,17 @@ def live_review(s, topics, journal, question, model):
                 raise ReviewRequired("Source identifiers failed outbound validation.")
         return review(s, {topic}, journal, question)
 
+    trace = []
     try:
-        results, trace, receipt = tool_chat.run(model, question, capabilities, execute)
+        results, receipt = tool_chat.run(model, question, capabilities, execute, trace)
     except ReviewRequired as exc:
         result = review(s, topics, journal, question)
         result["model_note"] = str(exc) + " Showing local evidence."
+        result.update(outcome="provider fallback", trace=trace, configured_model=model)
         return result
     return {"lines": [line for result in results for line in result["lines"]],
             "reports": [report for result in results for report in result["reports"]],
-            "trace": trace, "receipt": receipt, "configured_model": model, "message": ""}
+            "trace": trace, "receipt": receipt, "configured_model": model, "message": "", "outcome": "live tools"}
 
 
 def review(s, topics, journal, question):
@@ -85,6 +87,8 @@ def review(s, topics, journal, question):
         lines.append(f"Carrier invoice {s['invoice']}: USD {s['freight_usd']}; rate card {s['rate_card']}: "
                      f"USD {s['rate_usd']}; difference USD {checks['freight_delta_usd']}. "
                      f"Proposal: {label(checks['carrier_invoice'])}. Finance: {label(journal.get('payable'))}.")
+        if "FREIGHT" not in checks["exceptions"]:
+            lines.append("The current invoice matches the agreed rate. The freight check does not recommend a hold.")
     if "billing" in topics:
         lines.append(f"Customer billing proposal: {label(checks['billing'])}. "
                      f"Finance: {label(journal.get('billing'))}. Purchase order: {s['order']}.")

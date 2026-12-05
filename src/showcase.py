@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from time import monotonic
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -294,13 +295,16 @@ def observability():
         events = telemetry.recent(allowed)
     except sqlite3.Error as exc:
         raise HTTPException(503, "Telemetry store unavailable") from exc
+    chats = [event for event in events if event["outcome"].startswith("chat: ")]
+    events = [event for event in events if not event["outcome"].startswith("chat: ")]
     reports = [report for event in events for report in event["reports"]]
-    body = NAV + "<h1>Agent observability</h1><p>Latest 1,000 permitted investigation attempts. Refresh after a run.</p>"
+    body = NAV + "<h1>Agent observability</h1><p>Latest 1,000 permitted chat and investigation events. Refresh after a run.</p>"
+    body += chat_dashboard(chats)
     totals = {key: sum(e["outcome"] == key for e in events) for key in ("delivered", "stale revision", "capacity denied")}
     body += panel("Investigation outcomes", f'<p>{totals["delivered"]} delivered · {totals["stale revision"]} '
                   f'stale revision rejections · {totals["capacity denied"]} capacity rejections</p>')
     if not events:
-        body += panel("No runs recorded", "Investigate an allowlisted shipment to populate this view.")
+        body += panel("No investigation runs recorded", "Investigate an allowlisted shipment to populate this view.")
     for name, _ in DOMAINS.values():
         rows = [r for r in reports if r["agent"] == name]
         if not rows:
@@ -327,6 +331,34 @@ def observability():
     return views.SHELL.substitute(title="Agent observability", body=body)
 
 
+def chat_dashboard(events):
+    live = sum(e["outcome"] == "chat: live tools" for e in events)
+    fallbacks = sum(e["outcome"] == "chat: provider fallback" for e in events)
+    elapsed = sorted(e["reports"][0]["ms"] for e in events)
+    latency = f" · p95 {elapsed[(95 * len(elapsed) + 99) // 100 - 1]} ms" if elapsed else ""
+    summary = (f"<p><strong>{len(events)} chat turns</strong> · {live} live tool runs · "
+               f"{fallbacks} provider fallbacks · {len(events) - live - fallbacks} local or redirected{latency}</p>")
+    if not events:
+        return panel("Interactive agent activity", summary + "<p>Ask a question on an allowlisted shipment to record a turn.</p>")
+    rows = []
+    for event in events[:20]:
+        item = event["reports"][0]
+        tools = "<br>".join(f'{h(call["name"])} · {h(call["call_id"])} · {h(call["provider_id"] or "—")}'
+                            for call in item["trace"]) or "—"
+        model = item["model"] or "—"
+        receipt = item["provider_id"] or "—"
+        evidence = ", ".join(item["passages"]) or "—"
+        outcome = event["outcome"].removeprefix("chat: ")
+        rows.append(f'<tr><td>#{event["id"]} · <a href="/case/{h(event["shipment"])}">{h(event["shipment"])}</a>'
+                    f'<br>{h(event["created"])} UTC<br>{h(item["role"])}</td>'
+                    f'<td>{h(outcome)} · {item["ms"]} ms<br>{h(item["assembly"] or item["reason"] or "")}</td>'
+                    f'<td>{h(model)}<br>{h(receipt)}</td><td>{tools}</td><td>{h(evidence)}</td></tr>')
+    return panel("Interactive agent activity", summary + '<div class="wrap"><table>'
+                 '<tr><th>Turn</th><th>Outcome</th><th>Model and final response</th><th>Executed tools</th>'
+                 '<th>Citations</th></tr>' + "".join(rows) + '</table></div>'
+                 '<p>Chat turns show execution evidence. Finance agreement below applies to investigations.</p>')
+
+
 def question_panel(case, version, role="finance"):
     options = "".join(f'<option value="{key}"{" selected" if key == role else ""}>{h(name)}</option>'
                       for key, (name, _) in ask.ROLES.items())
@@ -347,6 +379,7 @@ def question_panel(case, version, role="finance"):
 def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: Annotated[str, Form(max_length=64)],
               role: Annotated[str, Form(max_length=20)], question: Annotated[str, Form(min_length=1, max_length=400)],
               fragment: Annotated[bool, Form()] = False, context: Annotated[str, Form(max_length=400)] = ""):
+    started = monotonic()
     packet = records(case)[case]
     s = snapshot(case, packet)
     if role not in ask.ROLES or not secrets.compare_digest(token, run_token(version)):
@@ -359,7 +392,8 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
         raise HTTPException(429, "Agents are busy. Try again shortly.", headers={"Retry-After": "2"}) from exc
     if records(case)[case] != packet:
         raise HTTPException(409, "Shipment records changed. Reopen the case and ask again.")
-    body = NAV + f'<p><a href="/case/{h(case)}">Return to {h(case)}</a></p><h1>Agent answer</h1>'
+    body = ""
+    telemetry.record_chat(case, role, version, round((monotonic() - started) * 1000), result)
     content = f'<p><strong>{h(ask.ROLES[role][0])}</strong> · {h(case)}</p><p>{h(question)}</p>'
     if result["message"]:
         content += f'<p>{h(result["message"])}</p>'
@@ -373,7 +407,7 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
                       f'<p>Requested model: {h(result["configured_model"])} · '
                       f'Served model: {h(receipt["served_model"] or "Unavailable")}</p>'
                       f'<p>Final provider response ID: <code>{h(receipt["request_id"] or "Unavailable")}</code></p>'
-                      f'<ol>{trace}</ol>')
+                      f'<p>Answer assembly: {h(receipt["assembly"])}</p><ol>{trace}</ol>')
     else:
         body += f'<p>{h(result.get("model_note", "No provider call was needed for this answer."))}</p>'
     for report in result["reports"]:
