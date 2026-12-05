@@ -1,0 +1,6 @@
+{
+ "WEIGHT":{"ref":"DEMO-WT@1","owner":"Chief Scales Clerk","action":"Verify the gross and tare readings against the original ticket and the bill of lading. Ask plant operations to resolve the loading record before billing review."},
+ "TICKET":{"ref":"DEMO-TK@1","owner":"Chief Scales Clerk","action":"Retrieve the original scale ticket. If the feed is stale, open a service desk incident and attach the last successful event ID."},
+ "PRICE":{"ref":"DEMO-PO@1","owner":"Sales & Planning Coordinator","action":"Compare the customer purchase order price with the effective sales contract. Refer any proposed amendment to the authorized commercial reviewer."},
+ "FREIGHT":{"ref":"DEMO-FR@1","owner":"Sr. Trans Freight Sourcing Analyst","action":"Compare the carrier invoice with the lane rate card. Request the itemized accessorial charge and supporting evidence before approving any variance."}
+}

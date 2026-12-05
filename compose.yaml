@@ -1,0 +1,41 @@
+x-api: &api
+  build: .
+  environment:
+    DEMO_API_KEY: ${DEMO_API_KEY:-}
+    OPERATIONS_URL: http://operations:8000
+  profiles: [fde]
+  depends_on: [operations]
+services:
+  operations:
+    build: .
+    command: uvicorn src.operations.web:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8100:8000"]
+    volumes: [state:/state]
+    environment:
+      DB_PATH: /state/lsk-operations.db
+      OPERATIONS_PASSWORD: ${OPERATIONS_PASSWORD:?Set OPERATIONS_PASSWORD}
+      DEMO_API_KEY: ${DEMO_API_KEY:-}
+  checks:
+    <<: *api
+    command: uvicorn src.app:rules --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8101:8000"]
+  risk:
+    <<: *api
+    command: uvicorn src.app:risk --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8102:8000"]
+  evidence:
+    <<: *api
+    command: uvicorn src.app:assistant --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8103:8000"]
+  ui:
+    profiles: [fde]
+    build: .
+    command: streamlit run src/ui.py --server.address=0.0.0.0
+    ports: ["127.0.0.1:8501:8501"]
+    environment:
+      DEMO_API_KEY: ${DEMO_API_KEY:-}
+      CHECKS_URL: http://checks:8000
+      RISK_URL: http://risk:8000
+      EVIDENCE_URL: http://evidence:8000
+volumes:
+  state: {}

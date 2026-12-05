@@ -1,0 +1,99 @@
+{
+  "sales": {
+    "S-1042": {
+      "order": "PO-184",
+      "product": "bulk granulated cane sugar",
+      "ordered_kg": 20000,
+      "po_usd_per_t": "680.00",
+      "contract_usd_per_t": "680.00",
+      "hours_to_cutoff": 3
+    },
+    "S-1043": {
+      "order": "PO-185",
+      "product": "bulk granulated cane sugar",
+      "ordered_kg": 20000,
+      "po_usd_per_t": "680.00",
+      "contract_usd_per_t": "680.00",
+      "hours_to_cutoff": 10
+    },
+    "S-1044": {
+      "order": "PO-186",
+      "product": "bulk granulated cane sugar",
+      "ordered_kg": 20000,
+      "po_usd_per_t": "690.00",
+      "contract_usd_per_t": "680.00",
+      "hours_to_cutoff": 2
+    }
+  },
+  "dispatch": {
+    "S-1042": {
+      "bol": "BL-82",
+      "bol_kg": 20000
+    },
+    "S-1043": {
+      "bol": "BL-83",
+      "bol_kg": 20000
+    },
+    "S-1044": {
+      "bol": "BL-84",
+      "bol_kg": 20000
+    }
+  },
+  "scales": {
+    "S-1042": {
+      "ticket": "WT-77",
+      "gross_kg": 34760,
+      "tare_kg": 15000,
+      "ticket_age_h": 2
+    },
+    "S-1043": {
+      "ticket": "WT-78",
+      "gross_kg": 35000,
+      "tare_kg": 15000,
+      "ticket_age_h": 1
+    },
+    "S-1044": {
+      "ticket": null,
+      "gross_kg": null,
+      "tare_kg": null,
+      "ticket_age_h": 5
+    }
+  },
+  "freight": {
+    "S-1042": {
+      "rate_card": "RC-8",
+      "rate_usd": "800.00",
+      "invoice": "FI-92",
+      "freight_usd": "880.00"
+    },
+    "S-1043": {
+      "rate_card": "RC-8",
+      "rate_usd": "800.00",
+      "invoice": "FI-93",
+      "freight_usd": "800.00"
+    },
+    "S-1044": {
+      "rate_card": "RC-8",
+      "rate_usd": "800.00",
+      "invoice": "FI-94",
+      "freight_usd": "800.00"
+    }
+  },
+  "accounting": {
+    "S-1042": {
+      "billing": "unreviewed",
+      "payable": "unreviewed",
+      "note": ""
+    },
+    "S-1043": {
+      "billing": "unreviewed",
+      "payable": "unreviewed",
+      "note": ""
+    },
+    "S-1044": {
+      "billing": "unreviewed",
+      "payable": "unreviewed",
+      "note": ""
+    }
+  }
+}
