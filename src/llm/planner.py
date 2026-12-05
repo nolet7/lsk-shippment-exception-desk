@@ -26,10 +26,12 @@ def vertex_text(model, packet):
                                                      "responseMimeType": "application/json"}},
                           timeout=20)
     response.raise_for_status()
-    candidate = response.json()["candidates"][0]
+    data = response.json()
+    candidate = data["candidates"][0]
     if not isinstance(candidate, dict) or candidate.get("finishReason") != "STOP":
         raise ReviewRequired("Model output was incomplete.")
-    return "".join(p["text"] for p in candidate["content"]["parts"] if not p.get("thought"))
+    text = "".join(p["text"] for p in candidate["content"]["parts"] if not p.get("thought"))
+    return text, {"request_id": data.get("responseId"), "served_model": data.get("modelVersion")}
 
 def openrouter_text(model, packet):
     response = httpx.post(
@@ -40,20 +42,25 @@ def openrouter_text(model, packet):
               "temperature": 0, "max_tokens": 1024, "response_format": {"type": "json_object"},
               "provider": {"require_parameters": True}}, timeout=20)
     response.raise_for_status()
-    choice = response.json()["choices"][0]
+    data = response.json()
+    choice = data["choices"][0]
     if choice["finish_reason"] != "stop":
         raise ReviewRequired("Model output was incomplete.")
-    return choice["message"]["content"]
+    return choice["message"]["content"], {"request_id": data.get("id"), "served_model": data.get("model")}
 
 
 @lru_cache(maxsize=128)
 def model_plan(provider, model, packet):
+    return live_plan(provider, model, packet)[0]
+
+
+def live_plan(provider, model, packet):
     if not CALL_SLOTS.acquire(blocking=False):
         raise ReviewRequired("The model is busy. Retry or use the cited handoff below.")
     try:
-        text = openrouter_text(model, packet) if provider == "openrouter" else vertex_text(model, packet)
+        text, receipt = openrouter_text(model, packet) if provider == "openrouter" else vertex_text(model, packet)
         plan = Plan.model_validate_json(text)
-        return verified(plan, json.loads(packet)["findings"])
+        return verified(plan, json.loads(packet)["findings"]), receipt
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
         raise ReviewRequired("Model unavailable or response invalid. Use the cited handoff below.") from exc
     finally:

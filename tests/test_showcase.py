@@ -160,11 +160,11 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(packet["findings"]), set(packet["tools"]))
             if packet["agent"] == "Billing agent":
                 self.assertEqual(set(packet["tools"]), {"WEIGHT"})
-                return '{"steps":[]}'
+                return '{"steps":[]}', {}
             self.assertEqual(set(packet["tools"]), {"FREIGHT"})
             fact = packet["findings"]["FREIGHT"]
             return json.dumps({"steps": [{"code": "FREIGHT", "tool": fact["tool"],
-                                          "records": fact["records"], "passage": fact["passages"][0]["id"], "procedure": fact["procedure"]}]})
+                                          "records": fact["records"], "passage": fact["passages"][0]["id"], "procedure": fact["procedure"]}]}), {}
 
         packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
@@ -239,7 +239,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         packet["invoice"] = "invoice with unstructured directions"
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="test",
                         OPENROUTER_MODEL="test/scoped"), patch("src.llm.planner.openrouter_text",
-                                                               return_value='{"steps":[]}') as model:
+                                                               return_value=('{"steps":[]}', {})) as model:
             report = showcase.investigation.investigate(packet, "freight")
         self.assertIn("outbound validation", report["agents"][0]["warning"])
         self.assertTrue(all("unstructured directions" not in call.args[1] for call in model.call_args_list))
@@ -271,3 +271,34 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         freight = store.history("freight", "S-1042")[0]["record"]
         store.save("freight", "S-1042", 1, {**freight, "freight_usd": "800.00"})
         self.assertEqual((await self.client.post(url, data=data)).status_code, 409)
+
+    async def test_chat_reports_a_fresh_model_receipt_for_each_turn(self):
+        import json
+
+        case = "S-1042"
+        version = showcase.revision(showcase.snapshot(case, showcase.records(case)[case]), showcase.records(case)[case])
+        form = {"version": version, "token": showcase.run_token(version), "fragment": "true", "role": "freight"}
+        questions = ["Why is carrier payable on hold?", "What evidence supports that?"]
+
+        def provider(model, packet):
+            fact = json.loads(packet)["findings"]["FREIGHT"]
+            step = {"code": "FREIGHT", "tool": fact["tool"], "records": fact["records"],
+                    "procedure": fact["procedure"], "passage": fact["passages"][0]["id"]}
+            return json.dumps({"steps": [step]}), {"request_id": "gen-test", "served_model": model}
+
+        with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="test",
+                        OPENROUTER_MODEL="openai/gpt-4o-mini"), patch(
+                            "src.llm.planner.openrouter_text", side_effect=provider) as remote:
+            for question in questions:
+                response = await self.client.post(f"/case/{case}/ask",
+                                                  data={**form, "question": question, "context": questions[0]})
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Live provider response validated", response.text)
+                self.assertIn("gen-test", response.text)
+                self.assertIn("openai/gpt-4o-mini", response.text)
+                self.assertNotIn("<html", response.text)
+            self.assertEqual(remote.call_count, 2)
+        with patch.dict(os.environ, LSK_AI_PROVIDER="vertex", VERTEX_MODEL="", VERTEX_API_KEY=""):
+            response = await self.client.post(f"/case/{case}/ask", data={**form, "question": questions[0]})
+        self.assertIn("no validated live model response", response.text)
+        self.assertNotIn("Live provider response validated", response.text)

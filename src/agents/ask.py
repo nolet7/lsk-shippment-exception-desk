@@ -26,13 +26,16 @@ CODES = {"freight": {"FREIGHT"}, "weight": {"WEIGHT", "TICKET"}, "price": {"PRIC
 ACTIONS = re.compile(r"\b(approve|release|post|override|clear|update|edit|delete|change|write|send|mark)\b", re.IGNORECASE)
 
 
-def answer(s, role, question, journal):
+def answer(s, role, question, journal, context=""):
     _, allowed = ROLES[role]
     if ACTIONS.search(question):
         return {"message": "I can explain the evidence and recommend a next step. Record corrections or approvals in "
                            "the appropriate departmental register. Finance owns billing and payable decisions.",
                 "facts": [], "lines": [], "reports": []}
     topics = {name for name, pattern in TOPICS.items() if re.search(pattern, question, re.IGNORECASE)}
+    if not topics and re.fullmatch(r"(why|what evidence (?:supports that|should i check)|what should i do next)[?.! ]*",
+                                   question, re.IGNORECASE):
+        topics = {name for name, pattern in TOPICS.items() if re.search(pattern, context, re.IGNORECASE)}
     if not topics or topics - allowed:
         return {"message": "Ask about a supported topic for this role: " + ", ".join(sorted(allowed)) + ".",
                 "facts": [], "lines": [], "reports": []}

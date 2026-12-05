@@ -330,7 +330,7 @@ def observability():
 def question_panel(case, version, role="finance"):
     options = "".join(f'<option value="{key}"{" selected" if key == role else ""}>{h(name)}</option>'
                       for key, (name, _) in ask.ROLES.items())
-    form = (f'<form method="post" action="/case/{h(case)}/ask">'
+    form = (f'<form id="agent-chat" method="post" action="/case/{h(case)}/ask">'
             f'<input type="hidden" name="version" value="{h(version)}">'
             f'<input type="hidden" name="token" value="{run_token(version)}">'
             f'<label>Review role<select name="role">{options}</select></label>'
@@ -339,12 +339,14 @@ def question_panel(case, version, role="finance"):
             '<button type="submit">Ask agent</button></form>')
     hint = ("<p>Choose a role to focus the answer. Try asking about a carrier variance, a scale ticket, "
             "a contract price, a billing hold, or cutoff risk. The shared demo viewer can choose any role.</p>")
-    return panel("Ask an agent", hint + form)
+    transcript = '<div id="agent-conversation" aria-live="polite"></div><p id="agent-reply-status" role="status"></p>'
+    return panel("Ask an agent", hint + transcript + form + '<script src="/assets/agent-chat.js" defer></script>')
 
 
 @app.post("/case/{case}/ask", response_class=HTMLResponse)
 def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: Annotated[str, Form(max_length=64)],
-              role: Annotated[str, Form(max_length=20)], question: Annotated[str, Form(min_length=1, max_length=400)]):
+              role: Annotated[str, Form(max_length=20)], question: Annotated[str, Form(min_length=1, max_length=400)],
+              fragment: Annotated[bool, Form()] = False, context: Annotated[str, Form(max_length=400)] = ""):
     packet = records(case)[case]
     s = snapshot(case, packet)
     if role not in ask.ROLES or not secrets.compare_digest(token, run_token(version)):
@@ -352,7 +354,7 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
     if revision(s, packet) != version:
         raise HTTPException(409, "Shipment records changed. Reopen the case and ask again.")
     try:
-        result = ask.answer(s, role, question.strip(), packet.get("accounting", (0, {}))[1])
+        result = ask.answer(s, role, question.strip(), packet.get("accounting", (0, {}))[1], context)
     except investigation.CapacityExceeded as exc:
         raise HTTPException(429, "Agents are busy. Try again shortly.", headers={"Retry-After": "2"}) from exc
     if records(case)[case] != packet:
@@ -363,8 +365,19 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
         content += f'<p>{h(result["message"])}</p>'
     content += "".join(f'<p>{h(line)}</p>' for line in result["lines"])
     body += panel("Shipment response", content + f'<p>Source revision: {h(version)}</p>')
+    if not result["reports"]:
+        body += '<p>Model status: no provider call was needed for this answer.</p>'
     for report in result["reports"]:
         details = f'<p>{h(report["engine"])}</p>'
+        if report["receipt"] is not None:
+            receipt = report["receipt"]
+            details += '<p><strong>Live provider response validated</strong></p>'
+            if receipt["served_model"]:
+                details += f'<p>Served model: {h(receipt["served_model"])}</p>'
+            if receipt["request_id"]:
+                details += f'<p>Provider response ID: <code>{h(receipt["request_id"])}</code></p>'
+        else:
+            details += '<p>Local answer · no validated live model response.</p>'
         if report["warning"]:
             details += f'<p>{h(report["warning"])}</p>'
         for fact in report["facts"]:
@@ -373,4 +386,12 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
                         f'<p>Owner: {h(fact["owner"])} · Records: {h(", ".join(fact["records"]))} · '
                         f'Policy: {h(fact["citation"]) or "Manual review"}</p><blockquote>{h(excerpt)}</blockquote>')
         body += panel(report["agent"], details)
-    return views.SHELL.substitute(title="Agent answer", body=body + question_panel(case, version, role))
+    if fragment:
+        return HTMLResponse(body)
+    back = NAV + f'<p><a href="/case/{h(case)}">Return to {h(case)}</a></p><h1>Agent answer</h1>'
+    return views.SHELL.substitute(title="Agent answer", body=back + body + question_panel(case, version, role))
+
+
+@app.get("/assets/agent-chat.js")
+def agent_chat_script():
+    return FileResponse(Path(__file__).with_name("agent-chat.js"), media_type="text/javascript")

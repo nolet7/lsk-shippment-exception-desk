@@ -5,3 +5,9 @@
 .metrics dt { font-size:13px }
 .metrics dd { font-weight:700; font-size:clamp(17px,2vw,23px); font-variant-numeric:tabular-nums; margin:2px 0 0 }
 @media(max-width:640px) { .metrics {gap:12px} .card {padding:12px} }
+
+#agent-conversation { display: grid; gap: .5rem; }
+#agent-conversation .panel { margin: 0; background: #f4f8f7; }
+#agent-chat textarea { display: block; width: 100%; padding: .65rem; font: inherit; }
+#agent-chat { display: grid; gap: .6rem; }
+#agent-chat button { justify-self: start; }

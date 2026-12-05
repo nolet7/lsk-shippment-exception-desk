@@ -6,7 +6,7 @@ import re
 from time import monotonic
 
 from src.guardrails.plan import TOOLS, ReviewRequired
-from src.llm.planner import model_plan
+from src.llm.planner import live_plan, model_plan
 from src.rag.evidence import PROCEDURES
 from src.rag.retrieval import retrieve
 
@@ -46,6 +46,7 @@ def specialist(domain, checks, snapshot, focus, question=""):
     order = sorted(facts)
     engine = "Local ML triage and procedure lookup"
     warning = ""
+    receipt = None
     for fact in facts.values():
         fact["citation"] = fact["passages"][0]["id"] if fact["passages"] else ""
     evidence_ids = [ref for fact in facts.values() for ref in fact["records"]]
@@ -64,7 +65,10 @@ def specialist(domain, checks, snapshot, focus, question=""):
                              "findings": facts, "triage": snapshot["_triage"], "cutoff_hours": snapshot["hours_to_cutoff"],
                              "tools": {code: TOOLS[code] for code in facts}}, sort_keys=True)
         try:
-            choices = model_plan(provider, model, packet)
+            if question:
+                choices, receipt = live_plan(provider, model, packet)
+            else:
+                choices = model_plan(provider, model, packet)
             order = [code for code, _ in choices]
             for code, citation in choices:
                 facts[code]["citation"] = citation
@@ -76,4 +80,4 @@ def specialist(domain, checks, snapshot, focus, question=""):
         warning = "Model configuration is incomplete or unsupported. Using local triage."
     LOG.info("agent=%s findings=%d fallback=%s elapsed_ms=%.1f engine=%s",
              domain, len(facts), bool(warning), (monotonic() - started) * 1000, engine)
-    return {"agent": name, "elapsed_ms": round((monotonic() - started) * 1000), "engine": engine, "warning": warning, "facts": [facts[code] for code in order]}
+    return {"agent": name, "elapsed_ms": round((monotonic() - started) * 1000), "engine": engine, "receipt": receipt, "warning": warning, "facts": [facts[code] for code in order]}
