@@ -1,24 +1,15 @@
-"""Read-only, single-site training services using fictional finalized shipment snapshots."""
-import json
+"""FastAPI entry points for the local three-service deployment."""
 import os
 import secrets
-from decimal import Decimal
-from functools import lru_cache
-from pathlib import Path
 
 import httpx
-import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 from src.operations import store
-
-DATA = Path(__file__).resolve().parents[1] / "data"
-PROCEDURES = json.loads((DATA / "procedures.json").read_text())
+from src.pipeline.checks import reconcile
+from src.pipeline.evidence import PROCEDURES as PROCEDURES, evidence
+from src.pipeline.risk import estimator as estimator, priority
 
 
 def shipment(case_id):
@@ -48,62 +39,6 @@ def shipment(case_id):
         revisions.append(f"{name}-{packet[name]['revision']}")
     snapshot["source_version"] = case_id + "/" + "/".join(revisions)
     return snapshot
-
-
-def reconcile(s: dict) -> dict:
-    issues = {}
-    net = None
-    if not s["ticket"] or s["gross_kg"] is None or s["tare_kg"] is None:
-        issues["TICKET"] = [s["order"], s["bol"]]
-    else:
-        net = s["gross_kg"] - s["tare_kg"]
-        if net <= 0 or abs(net - s["bol_kg"]) > 100:
-            issues["WEIGHT"] = [s["ticket"], s["bol"]]
-    if Decimal(s["po_usd_per_t"]) != Decimal(s["contract_usd_per_t"]):
-        issues["PRICE"] = [s["order"], "DEMO-SALES-CONTRACT"]
-    variance = Decimal(s["freight_usd"]) - Decimal(s["rate_usd"])
-    if variance:
-        issues["FREIGHT"] = [s["invoice"], s["rate_card"]]
-    return {"source_version": s["source_version"], "shipment": s["id"], "net_kg": net,
-            "weight_delta_kg": None if net is None else net - s["bol_kg"],
-            "freight_delta_usd": str(variance),
-            "billing": "hold" if issues.keys() & {"TICKET", "WEIGHT", "PRICE"} else "ready_for_review",
-            "carrier_invoice": "hold" if "FREIGHT" in issues else "ready_for_review",
-            "exceptions": issues}
-
-
-@lru_cache(maxsize=1)
-def estimator():
-    rng = np.random.default_rng(17)
-    features = np.column_stack([rng.integers(0, 5, 800), rng.integers(0, 12, 800),
-                                rng.integers(1, 25, 800)])
-    logits = -1.8 + .8 * features[:, 0] + .19 * features[:, 1] - .16 * features[:, 2]
-    labels = rng.random(800) < 1 / (1 + np.exp(-logits))
-    model = make_pipeline(StandardScaler(), LogisticRegression()).fit(features[:640], labels[:640])
-    return model, features[640:], labels[640:]
-
-
-def priority(s: dict) -> dict:
-    values = [len(reconcile(s)["exceptions"]), s["ticket_age_h"], s["hours_to_cutoff"]]
-    return {"source_version": s["source_version"], "shipment": s["id"], "probability_open_at_cutoff": round(float(
-        estimator()[0].predict_proba([values])[0, 1]), 3), "model": "synthetic-v1"}
-
-
-def evidence(s: dict, question: str) -> dict:
-    issues = reconcile(s)["exceptions"]
-    result = {"source_version": s["source_version"], "status": "review", "shipment": s["id"]}
-    if not issues:
-        return result
-    codes = list(issues)
-    vec = TfidfVectorizer(stop_words="english")
-    docs = [f'{c} {PROCEDURES[c]["action"]}' for c in codes]
-    matrix = vec.fit_transform(docs)
-    scores = (matrix @ vec.transform([question]).T).toarray().ravel()
-    i = int(scores.argmax())
-    if scores[i] < .18:
-        return result
-    c = codes[i]
-    return {"source_version": s["source_version"], "status": "draft", "exception": c, **PROCEDURES[c], "records": issues[c]}
 
 
 def authorize(x_api_key: str = Header(default="")):

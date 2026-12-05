@@ -15,7 +15,9 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from src import investigation
-from src.app import PROCEDURES, evidence, priority, reconcile
+from src.pipeline.checks import reconcile
+from src.pipeline.evidence import PROCEDURES, evidence
+from src.pipeline.risk import priority
 from src.operations import store, views
 
 login = HTTPBasic()

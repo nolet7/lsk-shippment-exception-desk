@@ -9,7 +9,9 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.app import PROCEDURES, priority, reconcile
+from src.pipeline.checks import reconcile
+from src.pipeline.evidence import PROCEDURES
+from src.pipeline.risk import priority
 
 CALL_SLOTS = BoundedSemaphore(2)
 FOCUS = {"finance": "Finance handoff", "billing": "Customer billing first", "freight": "Carrier payable first"}
