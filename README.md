@@ -4,6 +4,10 @@ LSK is a fictional bulk sugar distributor. Its staff already have software to en
 
 **CTO mandate.** Give reviewers one evidence-backed view of a shipment and a prioritized exception queue workflow. Keep departmental staff responsible for corrections and Finance responsible for financial decisions. Start on one site and one flat-rate lane. The runnable desk scores individual shipments; portfolio-wide queue sorting is a pilot task.
 
+## Deploy the legacy registers to Google Cloud
+
+This branch packages the five departmental registers for a single Compute Engine VM with a persistent SQLite ledger. The deployment runs a seeded HTTP smoke test, restarts the service, and verifies the same records again. Follow the [Google Cloud deployment and verification guide](deploy/gcloud/README.md).
+
 ## 1. Run the business before the FDE arrives
 
 From the repository root in PowerShell, with Docker Compose available:
