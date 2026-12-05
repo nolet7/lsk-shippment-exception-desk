@@ -63,7 +63,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [
                 {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"steps": steps})}]}}]})
 
-        showcase.investigation.vertex_plan.cache_clear()
+        showcase.investigation.model_plan.cache_clear()
         with patch.dict(os.environ, VERTEX_MODEL="test-model", VERTEX_API_KEY="test"), patch(
                 "src.investigation.httpx.post", side_effect=generate) as model:
             for _ in range(2):
@@ -85,3 +85,26 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(investigation.ReviewRequired):
             investigation.verified(investigation.Plan(steps=[step]),
                                    {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"]}})
+
+    def test_openrouter_investigation(self):
+
+        def generate(url, *, headers, json: dict, timeout):
+            import json as codec
+            self.assertEqual(url, "https://openrouter.ai/api/v1/chat/completions")
+            self.assertEqual(headers["Authorization"], "Bearer demo")
+            self.assertEqual(json["model"], "openai/gpt-4o-mini")
+            facts = codec.loads(json["messages"][1]["content"])["findings"]
+            steps = [{"code": code, "procedure": f["procedure"], "records": f["records"]} for code, f in facts.items()]
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [
+                {"finish_reason": "stop", "message": {"content": codec.dumps({"steps": steps})}}]})
+
+        packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
+        with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
+                        OPENROUTER_MODEL="openai/gpt-4o-mini"):
+            with patch("src.investigation.httpx.post", side_effect=generate):
+                run = showcase.investigation.investigate(packet, "finance")
+                self.assertIn("OpenRouter investigation planner", run["engine"])
+            with patch("src.investigation.httpx.post", side_effect=httpx.ConnectError("offline")):
+                run = showcase.investigation.investigate(packet, "billing")
+                self.assertIn("Local ML", run["engine"])
+                self.assertTrue(run["warning"])

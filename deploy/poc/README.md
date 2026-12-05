@@ -67,3 +67,13 @@ After deploying, connect to the VM through the owner SSH tunnel and run this ins
     sudo bash /opt/lsk-poc/current/deploy/poc/configure-ai.sh
 
 Enter the model ID and key at the prompts. Open a shipment with an exception and run the investigation. A successful provider response displays **Gemini investigation planner** with the model ID. To switch back to local mode, remove /etc/lsk-poc-ai.env on the VM and restart lsk-poc.
+
+### Use OpenRouter for the investigation
+
+After deploying this branch, SSH into the training VM. Run:
+
+    sudo bash /opt/lsk-poc/current/deploy/poc/configure-ai.sh openrouter
+
+Press Enter to select **openai/gpt-4o-mini**, or type a compatible OpenRouter provider/model ID that supports JSON output. Paste an OpenRouter API key at the hidden prompt. The script stores LSK_AI_PROVIDER, OPENROUTER_MODEL and OPENROUTER_API_KEY in the root-only /etc/lsk-poc-ai.env file and restarts the viewer. Run it again to rotate the key or change the model. Create a key at https://openrouter.ai/settings/keys. The selected provider receives the investigation packet described above and charges apply to the OpenRouter account.
+
+Open a case with an open exception and choose a review focus. A validated answer shows **OpenRouter investigation planner** and your model ID. A provider or validation failure displays a warning and the local handoff.
