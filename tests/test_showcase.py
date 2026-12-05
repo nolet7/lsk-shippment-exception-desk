@@ -58,7 +58,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
 
         def generate(url, **kwargs):
             packet = json.loads(kwargs["json"]["contents"][0]["parts"][0]["text"])
-            steps = [{"code": code, "tool": packet["tools"][code], "procedure": packet["findings"][code]["procedure"],
+            steps = [{"code": code, "tool": packet["tools"][code], "passage": packet["findings"][code]["passages"][0]["id"], "procedure": packet["findings"][code]["procedure"],
                       "records": packet["findings"][code]["records"]} for code in packet["findings"]]
             return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [
                 {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"steps": steps})}]}}]})
@@ -81,7 +81,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
 
     def test_invented_citation_is_rejected(self):
         investigation = showcase.investigation
-        step = investigation.Step(code="FREIGHT", tool="compare_invoice_to_rate", procedure="invented", records=["FI-92"])
+        step = investigation.Step(code="FREIGHT", tool="compare_invoice_to_rate", procedure="invented", passage="invented", records=["FI-92"])
         with self.assertRaises(investigation.ReviewRequired):
             investigation.verified(investigation.Plan(steps=[step]),
                                    {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"]}})
@@ -94,7 +94,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(headers["Authorization"], "Bearer demo")
             self.assertEqual(json["model"], "openai/gpt-4o-mini")
             facts = codec.loads(json["messages"][1]["content"])["findings"]
-            steps = [{"code": code, "tool": f["tool"], "procedure": f["procedure"], "records": f["records"]} for code, f in facts.items()]
+            steps = [{"code": code, "tool": f["tool"], "procedure": f["procedure"], "passage": f["passages"][0]["id"], "records": f["records"]} for code, f in facts.items()]
             return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [
                 {"finish_reason": "stop", "message": {"content": codec.dumps({"steps": steps})}}]})
 
@@ -163,7 +163,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(packet["tools"]), {"FREIGHT"})
             fact = packet["findings"]["FREIGHT"]
             return json.dumps({"steps": [{"code": "FREIGHT", "tool": fact["tool"],
-                                          "records": fact["records"], "procedure": fact["procedure"]}]})
+                                          "records": fact["records"], "passage": fact["passages"][0]["id"], "procedure": fact["procedure"]}]})
 
         packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
@@ -198,3 +198,45 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refreshed["agents"][1]["detail"], "FREIGHT")
         self.assertEqual((await self.client.get("/case/OTHER/agents")).status_code, 404)
         self.assertEqual((await self.client.get(url + "/agents", auth=None)).status_code, 401)
+
+    async def test_live_knowledge_observability_and_scope(self):
+        import html
+        import re
+
+        for path in ("/knowledge", "/observability"):
+            self.assertEqual((await self.client.get(path, auth=None)).status_code, 401)
+        kb = await self.client.get("/knowledge")
+        self.assertIn("DEMO-FR@1#1", kb.text)
+        page = (await self.client.get("/case/S-1042")).text
+        action = html.unescape(re.search(r'formaction="([^"]+focus=freight)"', page)[1])
+        result = await self.client.post(action)
+        self.assertIn("Knowledge citation: DEMO-FR@1#", result.text)
+        dashboard = await self.client.get("/observability")
+        self.assertIn("1 delivered reviews", dashboard.text)
+        self.assertIn("S-1042", dashboard.text)
+        self.assertIn("p95 specialist latency", dashboard.text)
+        self.assertEqual(dashboard.headers["Cache-Control"], "no-store")
+        with patch.dict(os.environ, SHOWCASE_CASES="S-1043"):
+            self.assertNotIn("S-1042", (await self.client.get("/observability")).text)
+
+    def test_cross_domain_retrieval_and_bad_model_citations(self):
+        from src.pipeline.knowledge import retrieve
+
+        self.assertEqual(retrieve("billing", "FREIGHT", "carrier invoice"), [])
+        facts = {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"],
+                             "passages": [{"id": "DEMO-FR@1#1"}]}}
+        for tool, passage in [("approve_payment", "DEMO-FR@1#1"), ("compare_invoice_to_rate", "DEMO-WT@1#1")]:
+            step = showcase.investigation.Step(code="FREIGHT", tool=tool, procedure="DEMO-FR@1",
+                                               passage=passage, records=["FI-92"])
+            with self.assertRaises(showcase.investigation.ReviewRequired):
+                showcase.investigation.verified(showcase.investigation.Plan(steps=[step]), facts)
+
+    def test_untrusted_identifier_stays_local(self):
+        packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
+        packet["invoice"] = "invoice with unstructured directions"
+        with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="test",
+                        OPENROUTER_MODEL="test/scoped"), patch("src.investigation.openrouter_text",
+                                                               return_value='{"steps":[]}') as model:
+            report = showcase.investigation.investigate(packet, "freight")
+        self.assertIn("outbound validation", report["agents"][0]["warning"])
+        self.assertTrue(all("unstructured directions" not in call.args[1] for call in model.call_args_list))

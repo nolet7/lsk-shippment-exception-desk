@@ -16,7 +16,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from src import investigation
 from src.operations import store, views
-from src.pipeline import agent_activity
+from src.pipeline import agent_activity, telemetry
 from src.pipeline.checks import reconcile
 from src.pipeline.evidence import PROCEDURES, evidence
 from src.pipeline.risk import priority
@@ -34,6 +34,16 @@ def reviewer(credentials: Annotated[HTTPBasicCredentials, Depends(login)]):
 
 app = FastAPI(title="LSK Shipment Review", dependencies=[Depends(reviewer)], docs_url=None,
               redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def protect_viewer_responses(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
 
 
 def records(case=None):
@@ -130,7 +140,7 @@ def queue():
                     f'<td>{agent_list(agent_rows(checks, version))}</td><td><a href="/legacy/sales/{h(case)}">Open legacy order</a></td></tr>')
     table = ('<div class="wrap"><table><tr><th>Shipment</th><th>Open checks</th><th>Cutoff risk</th>'
              '<th>Assigned agents</th><th>Legacy workflow</th></tr>' + ''.join(rows) + '</table></div>')
-    body = ('<h1>Shipment exception desk</h1><p>Review permitted training shipments by estimated risk of remaining '
+    body = (NAV + '<h1>Shipment exception desk</h1><p>Review permitted training shipments by estimated risk of remaining '
             'open at cutoff. The ranking model uses synthetic training data.</p>' +
             panel("Review queue", table if rows else "No permitted shipments are available."))
     return views.SHELL.substitute(title="FDE showcase", body=body)
@@ -155,7 +165,7 @@ def legacy(department: str, case: str):
 @app.get("/case/{case}", response_class=HTMLResponse)
 def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
     packet = records(case)[case]
-    body = f'<a href="/">← Review queue</a><h1>{h(case)}</h1>{source_links(case)}'
+    body = NAV + f'<a href="/">← Review queue</a><h1>{h(case)}</h1>{source_links(case)}'
     s = snapshot(case, packet)
     version = revision(s, packet)
     check = reconcile(s) if s else None
@@ -208,6 +218,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     current = revision(s, packet)
     back = f'<a href="/case/{h(case)}">Return to current shipment</a>'
     def stale_response():
+        telemetry.record(case, "stale revision")
         return HTMLResponse(views.SHELL.substitute(title=case, body=back + panel("Source records changed",
                             "Reload the shipment and investigate the new revision.")), status_code=409)
     if current != version:
@@ -215,11 +226,13 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     try:
         run = investigation.investigate(s, focus, current)
     except investigation.CapacityExceeded as exc:
+        telemetry.record(case, "capacity denied")
         raise HTTPException(429, "Investigations are busy. Retry shortly.", headers={"Retry-After": "2"}) from exc
     if records(case)[case] != packet:
         return stale_response()
+    telemetry.record(case, "delivered", run, journal[1] if journal else None)
     checks = run["checks"]
-    body = back + f'<h1>Investigation handoff</h1><p>{h(case)} · {h(run["engine"])}</p>'
+    body = NAV + back + f'<h1>Investigation handoff</h1><p>{h(case)} · {h(run["engine"])}</p>'
     if run["warning"]:
         body += panel("Model review required", h(run["warning"]))
     for report in run["agents"]:
@@ -229,8 +242,10 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     body += panel("Triage", f'<p>Estimated cutoff risk: {score:.0%} (synthetic model). '
                   f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {investigation.FOCUS[focus]}.</p>')
     for index, fact in enumerate(run["facts"], 1):
+        passage = next((p["text"] for p in fact["passages"] if p["id"] == fact["citation"]), "")
         body += panel(f'{index}. {fact["owner"]}', f'<p>{h(fact["finding"])}</p><p>{h(fact["action"])}</p>'
-                      f'<p>Evidence: {h(", ".join(fact["records"]))} · {h(fact["procedure"])}</p>')
+                      f'<p>Evidence: {h(", ".join(fact["records"]))} · {h(fact["procedure"])}</p>'
+                      f'<p>Knowledge citation: {h(fact["citation"]) or "Manual review"}</p><blockquote>{h(passage)}</blockquote>')
     if not run["facts"]:
         body += panel("No open rule exceptions", "The available records passed the configured flat-rate checks.")
     manual = journal[1] if journal else {}
@@ -254,3 +269,46 @@ def current_agents(case: str):
 @app.get("/assets/agent-status.js")
 def agent_script():
     return FileResponse(Path(__file__).with_name("agent-status.js"), media_type="text/javascript")
+
+
+NAV = ('<nav aria-label="PoC"><a href="/">Review queue</a> · '
+       '<a href="/knowledge">Knowledge base</a> · <a href="/observability">Agent observability</a></nav>')
+
+
+@app.get("/knowledge", response_class=HTMLResponse)
+def knowledge():
+    body = NAV + "<h1>Shipment knowledge base</h1><p>Versioned training policies used by the investigation agents.</p>"
+    for code, doc in PROCEDURES.items():
+        excerpts = "".join(f'<p><strong>{h(p["id"])}</strong> · {h(p["text"])}</p>' for p in doc["passages"])
+        body += panel(f'{code} · {doc["ref"]}', f'<p>{h(doc["owner"])} · {h(doc["domain"])} scope</p>' + excerpts)
+    return views.SHELL.substitute(title="Knowledge base", body=body)
+
+
+@app.get("/observability", response_class=HTMLResponse)
+def observability():
+    allowed = {key.strip() for key in os.getenv("SHOWCASE_CASES", DEFAULT_CASES).split(",") if key.strip()}
+    try:
+        events = telemetry.recent(allowed)
+    except sqlite3.Error as exc:
+        raise HTTPException(503, "Telemetry store unavailable") from exc
+    reports = [report for event in events for report in event["reports"]]
+    body = NAV + "<h1>Agent observability</h1><p>Latest 1,000 permitted investigation attempts. Refresh after a run.</p>"
+    if not events:
+        body += panel("No runs recorded", "Investigate an allowlisted shipment to populate this view.")
+    for name, _ in investigation.DOMAINS.values():
+        rows = [r for r in reports if r["agent"] == name]
+        if not rows:
+            continue
+        comparable = [r for r in rows if r["agreement"] is not None]
+        elapsed = sorted(r["ms"] for r in rows)
+        p95 = elapsed[(95 * len(elapsed) + 99) // 100 - 1]
+        body += panel(name, f'<p>{len(rows)} delivered reviews · p95 specialist latency {p95} ms · '
+                      f'{sum(bool(r["warning"]) for r in rows)} fallback or manual-review warnings</p>'
+                      f'<p>Findings with policy evidence: {sum(r["cited"] for r in rows)} / {sum(r["findings"] for r in rows)}. '
+                      f'Agreement with recorded Finance decision: {sum(r["agreement"] for r in comparable)} / {len(comparable)}.</p>')
+    body += "<p>Agreement uses the journal at review time. Unreviewed decisions are excluded. Repeat runs count separately.</p>"
+    for event in events[:20]:
+        details = "".join(f'<p>{h(r["agent"])} · {h(r["engine"])} · {h(r["warning"] or "Checks passed")}</p>'
+                          for r in event["reports"])
+        body += panel(f'{event["created"]} UTC · {event["shipment"]}', f'<p>{h(event["outcome"])}</p>' + details)
+    return views.SHELL.substitute(title="Agent observability", body=body)

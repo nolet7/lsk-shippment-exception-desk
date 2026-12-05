@@ -14,6 +14,9 @@ Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
 ReadOnlyPaths=/var/lib/lsk-legacy
+StateDirectory=lsk-poc-metrics
+StateDirectoryMode=0700
+Environment=LSK_TELEMETRY_DB=/var/lib/lsk-poc-metrics/events.db
 ProtectHome=true
 PrivateTmp=true
 [Install]

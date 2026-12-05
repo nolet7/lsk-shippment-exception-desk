@@ -2,6 +2,10 @@
 
 A bulk sugar distributor needs two answers before cutoff. Can Finance bill the customer for the shipped quantity? Can it release the carrier invoice at the contracted rate? The CTO asked for a single-site, flat-rate-lane proof of concept that shows the evidence, the responsible person and a separate recommendation for each decision.
 
+## Live AI workflow
+
+On the authenticated viewer (port 8110), open **Knowledge base** to inspect the eight versioned policy passages and **Agent observability** to inspect operational results. Run an investigation from the queue to populate the dashboard. [Staff engineering review and acceptance walkthrough](docs/architecture/agent-review.md).
+
 ## Start here
 
 | Your goal | Open |

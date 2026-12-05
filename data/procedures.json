@@ -1,6 +1,66 @@
 {
- "WEIGHT":{"ref":"DEMO-WT@1","owner":"Chief Scales Clerk","action":"Verify the gross and tare readings against the original ticket and the bill of lading. Ask plant operations to resolve the loading record before billing review."},
- "TICKET":{"ref":"DEMO-TK@1","owner":"Chief Scales Clerk","action":"Retrieve the original scale ticket. If the feed is stale, open a service desk incident and attach the last successful event ID."},
- "PRICE":{"ref":"DEMO-PO@1","owner":"Sales & Planning Coordinator","action":"Compare the customer purchase order price with the effective sales contract. Refer any proposed amendment to the authorized commercial reviewer."},
- "FREIGHT":{"ref":"DEMO-FR@1","owner":"Sr. Trans Freight Sourcing Analyst","action":"Compare the carrier invoice with the lane rate card. Request the itemized accessorial charge and supporting evidence before approving any variance."}
+  "WEIGHT": {
+    "ref": "DEMO-WT@1",
+    "owner": "Chief Scales Clerk",
+    "action": "Verify the gross and tare readings against the original ticket and the bill of lading. Ask plant operations to resolve the loading record before billing review.",
+    "domain": "billing",
+    "passages": [
+      {
+        "id": "DEMO-WT@1#1",
+        "text": "Calculate net scale weight as gross less tare. Compare with the bill of lading using the 100 kg training tolerance."
+      },
+      {
+        "id": "DEMO-WT@1#2",
+        "text": "For a corrected scale ticket, verify the original ticket and dispatch record. Reopen the shipment revision before reviewing customer billing."
+      }
+    ]
+  },
+  "TICKET": {
+    "ref": "DEMO-TK@1",
+    "owner": "Chief Scales Clerk",
+    "action": "Retrieve the original scale ticket. If the feed is stale, open a service desk incident and attach the last successful event ID.",
+    "domain": "billing",
+    "passages": [
+      {
+        "id": "DEMO-TK@1#1",
+        "text": "Request the original scale ticket with gross and tare readings. Keep customer billing on hold while the ticket is incomplete."
+      },
+      {
+        "id": "DEMO-TK@1#2",
+        "text": "For a missing scale feed, the service desk investigates the last successful event and Scales confirms the recovered ticket."
+      }
+    ]
+  },
+  "PRICE": {
+    "ref": "DEMO-PO@1",
+    "owner": "Sales & Planning Coordinator",
+    "action": "Compare the customer purchase order price with the effective sales contract. Refer any proposed amendment to the authorized commercial reviewer.",
+    "domain": "billing",
+    "passages": [
+      {
+        "id": "DEMO-PO@1#1",
+        "text": "Compare the order price per metric tonne with the contract price for the shipment. A difference requires a commercial review."
+      },
+      {
+        "id": "DEMO-PO@1#2",
+        "text": "Sales and Planning must obtain an authorized amendment before using a revised customer price. Finance records its own disposition."
+      }
+    ]
+  },
+  "FREIGHT": {
+    "ref": "DEMO-FR@1",
+    "owner": "Sr. Trans Freight Sourcing Analyst",
+    "action": "Compare the carrier invoice with the lane rate card. Request the itemized accessorial charge and supporting evidence before approving any variance.",
+    "domain": "freight",
+    "passages": [
+      {
+        "id": "DEMO-FR@1#1",
+        "text": "Match the invoice to the effective flat rate card for the shipment lane. Record the billed amount, agreed amount and signed difference."
+      },
+      {
+        "id": "DEMO-FR@1#2",
+        "text": "For an accessorial charge request the carrier's itemization and supporting document. Freight Sourcing reviews the variance before Finance releases the payable."
+      }
+    ]
+  }
 }
