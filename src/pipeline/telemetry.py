@@ -27,6 +27,9 @@ def record(case, outcome, run=None, journal=None):
             proposed = run["checks"]["billing" if billing else "carrier_invoice"]
             reports.append({"agent": agent["agent"], "engine": agent["engine"], "ms": agent["elapsed_ms"],
                             "warning": agent["warning"], "findings": len(agent["facts"]),
+                            "model": run["risk"]["model"], "risk": run["risk"]["probability_open_at_cutoff"],
+                            "policy_refs": [f["citation"] for f in agent["facts"] if f["citation"]],
+                            "proposal": proposed,
                             "cited": sum(bool(f["citation"]) for f in agent["facts"]),
                             "agreement": human == proposed if human in {"hold", "ready_for_review"} else None})
     try:

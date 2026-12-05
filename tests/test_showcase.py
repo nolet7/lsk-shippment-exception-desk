@@ -215,6 +215,8 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1 delivered reviews", dashboard.text)
         self.assertIn("S-1042", dashboard.text)
         self.assertIn("p95 specialist latency", dashboard.text)
+        self.assertIn("DEMO-FR@1#", dashboard.text)
+        self.assertIn("synthetic-v1 cutoff risk", dashboard.text)
         self.assertEqual(dashboard.headers["Cache-Control"], "no-store")
         with patch.dict(os.environ, SHOWCASE_CASES="S-1043"):
             self.assertNotIn("S-1042", (await self.client.get("/observability")).text)

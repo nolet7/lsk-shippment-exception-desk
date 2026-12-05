@@ -293,6 +293,9 @@ def observability():
         raise HTTPException(503, "Telemetry store unavailable") from exc
     reports = [report for event in events for report in event["reports"]]
     body = NAV + "<h1>Agent observability</h1><p>Latest 1,000 permitted investigation attempts. Refresh after a run.</p>"
+    totals = {key: sum(e["outcome"] == key for e in events) for key in ("delivered", "stale revision", "capacity denied")}
+    body += panel("Investigation outcomes", f'<p>{totals["delivered"]} delivered · {totals["stale revision"]} '
+                  f'stale revision rejections · {totals["capacity denied"]} capacity rejections</p>')
     if not events:
         body += panel("No runs recorded", "Investigate an allowlisted shipment to populate this view.")
     for name, _ in investigation.DOMAINS.values():
@@ -308,7 +311,14 @@ def observability():
                       f'Agreement with recorded Finance decision: {sum(r["agreement"] for r in comparable)} / {len(comparable)}.</p>')
     body += "<p>Agreement uses the journal at review time. Unreviewed decisions are excluded. Repeat runs count separately.</p>"
     for event in events[:20]:
-        details = "".join(f'<p>{h(r["agent"])} · {h(r["engine"])} · {h(r["warning"] or "Checks passed")}</p>'
-                          for r in event["reports"])
-        body += panel(f'{event["created"]} UTC · {event["shipment"]}', f'<p>{h(event["outcome"])}</p>' + details)
+        parts = []
+        for report in event["reports"]:
+            parts.append(f'<p><strong>{h(report["agent"])}</strong> · {h(report["engine"])} · '
+                         f'{h(report["warning"] or "Checks passed")}</p>')
+            if "risk" in report:
+                refs = ", ".join(report["policy_refs"]) or "No cited passage"
+                parts.append(f'<p>{h(report["model"])} cutoff risk {report["risk"]:.0%} · {h(refs)} · '
+                             f'{disposition(report["proposal"])}</p>')
+        details = "".join(parts)
+        body += panel(f'Run {event["id"]} · {event["created"]} UTC · {event["shipment"]}', f'<p>{h(event["outcome"])}</p>' + details)
     return views.SHELL.substitute(title="Agent observability", body=body)

@@ -1,5 +1,7 @@
 # Architecture and service inventory
 
+For the live ML → scoped retrieval → model → guardrail → telemetry sequence and the pilot limits, see [the staff engineering review](agent-review.md).
+
 ## Google Cloud showcase
 
 ```mermaid
@@ -59,7 +61,7 @@ flowchart TD
 
 **Inference.** A missing register pauses investigation. A present scale record with missing readings opens a ticket exception. A weight variance beyond 100 kg opens a weight exception; price mismatch also holds billing. Any nonzero billed-minus-agreed freight variance holds payable. A clean result is eligible for human review.
 
-**Retrieval and planning.** The manual question box uses TF-IDF against open procedures and abstains below its similarity threshold. The investigation retrieves its procedures directly by exception code and sends a structured evidence packet to the configured planner. Returned steps must cover every open code exactly once with the correct procedure and records. The model can order work. The application computes quantities and holds. Provider outages leave the cited local workflow usable.
+**Retrieval and planning.** The manual question box uses TF-IDF against open procedures and abstains below its similarity threshold. The investigation filters approved procedures by domain and exception, ranks their passages using TF-IDF, and sends the retrieved evidence plus ML triage context to the configured planner. Returned steps must cover every open code exactly once with the correct procedure and records. The model can order work and choose a supporting passage from the retrieved set. The application computes quantities and holds. Provider outages leave the cited local workflow usable.
 
 ## Local three-service workshop
 
@@ -90,7 +92,7 @@ flowchart TD
     C -->|No| R["409 · reload shipment"]
 ```
 
-The coordinator is deterministic. Two specialist workers run independently on each admitted investigation. Billing checks missing tickets, weight and contract price. Freight checks carrier rates. Each worker builds an evidence packet limited to its own open exceptions. With OpenRouter or Vertex configured, each specialist with findings can issue one planning request on a cache miss. The response must select the prescribed evidence tool for every code and reproduce the cited records and procedure. Precomputed read-only checks supply the evidence. The model never executes arbitrary tools. An invalid plan, unavailable provider or exhausted provider slot yields a labeled local handoff for that specialist; the other worker can still finish.
+The coordinator is deterministic. Two specialist workers run independently on each admitted investigation. Billing checks missing tickets, weight and contract price. Freight checks carrier rates. Each worker builds an evidence packet limited to its own open exceptions. With OpenRouter or Vertex configured, each specialist with findings can issue one planning request on a cache miss. The response must select the prescribed evidence tool for every code, reproduce the records and procedure, and cite a passage retrieved for that exception. Precomputed read-only checks supply the evidence. The model never executes arbitrary tools. An invalid plan, unavailable provider or exhausted provider slot yields a labeled local handoff for that specialist; the other worker can still finish.
 
 The current single-process VM admits four simultaneous investigations, uses eight specialist threads and permits two simultaneous outbound model calls. These are resource limits for the small PoC VM, not measured enterprise throughput. Busy callers receive 429 and a two-second Retry-After. Clients should back off with jitter. Clean domains skip provider calls. Each worker makes at most one outbound call per investigation. Cache entries are local to the process; simultaneous identical misses can still generate duplicate calls.
 
