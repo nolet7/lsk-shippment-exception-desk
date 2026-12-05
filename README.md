@@ -66,3 +66,5 @@ Stop the demo with **docker compose --profile fde down**. The named volume retai
 ## Populate the five applications with practice shipments
 
 Use the [demo data loader and scenario answer key](demos/README.md) to create seven synthetic shipments through the deployed portal, verify all 35 departmental records, and rehearse a correction without overwriting earlier exercises.
+
+For paced activity across the five departments, see [traffic generation, replay and database inspection](demos/README.md#generate-ongoing-operations-traffic).
