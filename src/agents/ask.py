@@ -23,7 +23,7 @@ TOPICS = {
 }
 CODES = {"freight": {"FREIGHT"}, "weight": {"WEIGHT", "TICKET"}, "price": {"PRICE"},
          "billing": {"WEIGHT", "TICKET", "PRICE"}, "risk": set()}
-ACTIONS = re.compile(r"\b(approve|release|post|override|clear|update|edit|delete|change|write|send|mark)\b", re.I)
+ACTIONS = re.compile(r"\b(approve|release|post|override|clear|update|edit|delete|change|write|send|mark)\b", re.IGNORECASE)
 
 
 def answer(s, role, question, journal):
@@ -32,7 +32,7 @@ def answer(s, role, question, journal):
         return {"message": "I can explain the evidence and recommend a next step. Record corrections or approvals in "
                            "the appropriate departmental register. Finance owns billing and payable decisions.",
                 "facts": [], "lines": [], "reports": []}
-    topics = {name for name, pattern in TOPICS.items() if re.search(pattern, question, re.I)}
+    topics = {name for name, pattern in TOPICS.items() if re.search(pattern, question, re.IGNORECASE)}
     if not topics or topics - allowed:
         return {"message": "Ask about a supported topic for this role: " + ", ".join(sorted(allowed)) + ".",
                 "facts": [], "lines": [], "reports": []}
