@@ -15,10 +15,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from src import investigation
+from src.operations import store, views
 from src.pipeline.checks import reconcile
 from src.pipeline.evidence import PROCEDURES, evidence
 from src.pipeline.risk import priority
-from src.operations import store, views
 
 login = HTTPBasic()
 DEFAULT_CASES = "S-1042,S-1043,S-1044," + ",".join(f"DEMO-A-{i}" for i in range(2001, 2008))
