@@ -1,8 +1,11 @@
 """Route shipment questions to read-only capabilities and cite live evidence."""
+import os
 import re
 
 from src.agents.coordinator import investigation_slot
 from src.agents.specialists import specialist
+from src.guardrails.plan import ReviewRequired
+from src.llm import tool_chat
 from src.ml.cutoff_risk import priority
 from src.pipeline.checks import reconcile
 
@@ -40,7 +43,39 @@ def answer(s, role, question, journal, context=""):
         return {"message": "Ask about a supported topic for this role: " + ", ".join(sorted(allowed)) + ".",
                 "facts": [], "lines": [], "reports": []}
     with investigation_slot():
-        return review(s, topics, journal, question)
+        if os.getenv("LSK_AI_PROVIDER") == "openrouter":
+            model = os.getenv("OPENROUTER_MODEL", "")
+            if os.getenv("OPENROUTER_API_KEY") and re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+", model):
+                return live_review(s, topics, journal, question, model)
+        result = review(s, topics, journal, question)
+        result["model_note"] = "Local tool execution. Configure OpenRouter for live tool calling."
+        return result
+
+
+def live_review(s, topics, journal, question, model):
+    names = {f"read_{topic}_evidence": topic for topic in sorted(topics)}
+    capabilities = {name: f"Read {topic} findings, source references and approved policies for this shipment."
+                    for name, topic in names.items()}
+
+    def execute(name):
+        source_keys = {"billing": ("order", "bol", "ticket"), "weight": ("bol", "ticket"),
+                       "price": ("order",), "freight": ("invoice", "rate_card"), "risk": ()}
+        topic = names[name]
+        for key in source_keys[topic]:
+            value = s[key]
+            if value is not None and not re.fullmatch(r"[A-Za-z0-9._:/-]{1,120}", value):
+                raise ReviewRequired("Source identifiers failed outbound validation.")
+        return review(s, {topic}, journal, question)
+
+    try:
+        results, trace, receipt = tool_chat.run(model, question, capabilities, execute)
+    except ReviewRequired as exc:
+        result = review(s, topics, journal, question)
+        result["model_note"] = str(exc) + " Showing local evidence."
+        return result
+    return {"lines": [line for result in results for line in result["lines"]],
+            "reports": [report for result in results for report in result["reports"]],
+            "trace": trace, "receipt": receipt, "configured_model": model, "message": ""}
 
 
 def review(s, topics, journal, question):
@@ -73,7 +108,7 @@ def review(s, topics, journal, question):
     reports = []
     for domain, codes in (("billing", CODES["billing"]), ("freight", CODES["freight"])):
         if codes & scoped["exceptions"].keys():
-            reports.append(specialist(domain, scoped, s, domain, question))
+            reports.append(specialist(domain, scoped, s, domain, question, allow_model=False))
     return {"lines": lines, "facts": [fact for report in reports for fact in report["facts"]],
             "reports": reports, "message": ""}
 

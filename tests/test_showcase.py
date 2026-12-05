@@ -272,33 +272,43 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         store.save("freight", "S-1042", 1, {**freight, "freight_usd": "800.00"})
         self.assertEqual((await self.client.post(url, data=data)).status_code, 409)
 
-    async def test_chat_reports_a_fresh_model_receipt_for_each_turn(self):
+    async def test_openrouter_chat_executes_tool_and_returns_receipt(self):
         import json
 
         case = "S-1042"
-        version = showcase.revision(showcase.snapshot(case, showcase.records(case)[case]), showcase.records(case)[case])
-        form = {"version": version, "token": showcase.run_token(version), "fragment": "true", "role": "freight"}
-        questions = ["Why is carrier payable on hold?", "What evidence supports that?"]
+        packet = showcase.records(case)[case]
+        version = showcase.revision(showcase.snapshot(case, packet), packet)
+        form = {"version": version, "token": showcase.run_token(version), "fragment": "true", "role": "freight",
+                "question": "Why is carrier payable on hold?"}
+        body = {"id": "gen-tool", "choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant",
+                "tool_calls": [{"id": "call-test", "type": "function",
+                                "function": {"name": "read_freight_evidence", "arguments": "{}"}}]}}]}
+        final = {"id": "gen-final", "model": "openai/gpt-4o-mini", "choices": [{"finish_reason": "stop",
+                 "message": {"content": '{"tools":["read_freight_evidence"]}'}}]}
+        url = f"/case/{case}/ask"
 
-        def provider(model, packet):
-            fact = json.loads(packet)["findings"]["FREIGHT"]
-            step = {"code": "FREIGHT", "tool": fact["tool"], "records": fact["records"],
-                    "procedure": fact["procedure"], "passage": fact["passages"][0]["id"]}
-            return json.dumps({"steps": [step]}), {"request_id": "gen-test", "served_model": model}
+        def provider(model, messages, tools, choice):
+            self.assertEqual([tool["function"]["name"] for tool in tools], ["read_freight_evidence"])
+            if choice == "required":
+                return body
+            result = json.loads(messages[-1]["content"])
+            self.assertEqual(messages[-1]["tool_call_id"], "call-test")
+            self.assertIn("80.00", result["facts"][0])
+            return final
 
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="test",
-                        OPENROUTER_MODEL="openai/gpt-4o-mini"), patch(
-                            "src.llm.planner.openrouter_text", side_effect=provider) as remote:
-            for question in questions:
-                response = await self.client.post(f"/case/{case}/ask",
-                                                  data={**form, "question": question, "context": questions[0]})
-                self.assertEqual(response.status_code, 200)
-                self.assertIn("Live provider response validated", response.text)
-                self.assertIn("gen-test", response.text)
-                self.assertIn("openai/gpt-4o-mini", response.text)
-                self.assertNotIn("<html", response.text)
-            self.assertEqual(remote.call_count, 2)
-        with patch.dict(os.environ, LSK_AI_PROVIDER="vertex", VERTEX_MODEL="", VERTEX_API_KEY=""):
-            response = await self.client.post(f"/case/{case}/ask", data={**form, "question": questions[0]})
-        self.assertIn("no validated live model response", response.text)
-        self.assertNotIn("Live provider response validated", response.text)
+                        OPENROUTER_MODEL="openai/gpt-4o-mini"):
+            with patch("src.llm.tool_chat.step", side_effect=provider) as remote:
+                response = await self.client.post(url, data=form)
+                self.assertIn("Live OpenRouter agent", response.text)
+                self.assertIn("gen-final", response.text)
+                self.assertIn("call-test", response.text)
+                self.assertIn("DEMO-FR@1#", response.text)
+                self.assertEqual(remote.call_count, 2)
+            body["choices"][0]["message"]["tool_calls"][0]["function"]["name"] = "approve_payment"
+            with patch("src.llm.tool_chat.step", return_value=body) as remote:
+                response = await self.client.post(url, data=form)
+                self.assertNotIn("Live OpenRouter agent", response.text)
+                self.assertIn("unavailable, duplicate or invalid tool", response.text)
+                self.assertEqual(remote.call_count, 1)
+        self.assertEqual(len(store.history("accounting", case)), 1)

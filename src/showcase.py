@@ -365,19 +365,19 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
         content += f'<p>{h(result["message"])}</p>'
     content += "".join(f'<p>{h(line)}</p>' for line in result["lines"])
     body += panel("Shipment response", content + f'<p>Source revision: {h(version)}</p>')
-    if not result["reports"]:
-        body += '<p>Model status: no provider call was needed for this answer.</p>'
+    if result.get("receipt") is not None:
+        receipt = result["receipt"]
+        trace = "".join(f'<li><code>{h(call["name"])}</code> · {h(call["call_id"])}</li>'
+                        for call in result["trace"])
+        body += panel("Live OpenRouter agent · tools executed",
+                      f'<p>Requested model: {h(result["configured_model"])} · '
+                      f'Served model: {h(receipt["served_model"] or "Unavailable")}</p>'
+                      f'<p>Final provider response ID: <code>{h(receipt["request_id"] or "Unavailable")}</code></p>'
+                      f'<ol>{trace}</ol>')
+    else:
+        body += f'<p>{h(result.get("model_note", "No provider call was needed for this answer."))}</p>'
     for report in result["reports"]:
-        details = f'<p>{h(report["engine"])}</p>'
-        if report["receipt"] is not None:
-            receipt = report["receipt"]
-            details += '<p><strong>Live provider response validated</strong></p>'
-            if receipt["served_model"]:
-                details += f'<p>Served model: {h(receipt["served_model"])}</p>'
-            if receipt["request_id"]:
-                details += f'<p>Provider response ID: <code>{h(receipt["request_id"])}</code></p>'
-        else:
-            details += '<p>Local answer · no validated live model response.</p>'
+        details = ""
         if report["warning"]:
             details += f'<p>{h(report["warning"])}</p>'
         for fact in report["facts"]:

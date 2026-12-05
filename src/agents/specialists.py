@@ -26,7 +26,7 @@ def finding(code, s, checks):
     return f"Carrier invoice USD {s['freight_usd']}; flat rate USD {s['rate_usd']}; difference USD {checks['freight_delta_usd']}."
 
 
-def specialist(domain, checks, snapshot, focus, question=""):
+def specialist(domain, checks, snapshot, focus, question="", *, allow_model=True):
     started = monotonic()
     name, allowed = DOMAINS[domain]
     facts = {}
@@ -60,7 +60,7 @@ def specialist(domain, checks, snapshot, focus, question=""):
         warning = "Missing approved policy evidence. Manual review required."
     elif not safe_ids:
         warning = "Record identifier failed outbound validation. Local review required."
-    elif facts and provider in {"vertex", "openrouter"} and key and re.fullmatch(pattern, model):
+    elif allow_model and facts and provider in {"vertex", "openrouter"} and key and re.fullmatch(pattern, model):
         packet = json.dumps({"agent": name, "focus": FOCUS[focus], "source_version": checks["source_version"],
                              "findings": facts, "triage": snapshot["_triage"], "cutoff_hours": snapshot["hours_to_cutoff"],
                              "tools": {code: TOOLS[code] for code in facts}}, sort_keys=True)
@@ -76,7 +76,7 @@ def specialist(domain, checks, snapshot, focus, question=""):
             engine = f"{label} investigation planner · {model}"
         except ReviewRequired as exc:
             warning = str(exc)
-    elif facts and (model or key or provider != "vertex"):
+    elif allow_model and facts and (model or key or provider != "vertex"):
         warning = "Model configuration is incomplete or unsupported. Using local triage."
     LOG.info("agent=%s findings=%d fallback=%s elapsed_ms=%.1f engine=%s",
              domain, len(facts), bool(warning), (monotonic() - started) * 1000, engine)
