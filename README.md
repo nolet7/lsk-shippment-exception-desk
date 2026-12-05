@@ -62,3 +62,7 @@ For the live walkthrough set the same two credentials in every terminal. Start t
 Read [the LSK field guide](docs/LSK_Shipment_Capstone_Field_Guide.pdf) for the 13-module plan, engineering review, inputs, pilot gates and solo freight-accrual assignment. [Delivery and assessment](delivery/assessment.md) contains five playbooks, two exams and interview questions. The first deployment is a synthetic training exercise. Month-end replay, fine-grained identities, field-level access, cloud rollout and dense/generative retrieval are extension work. The rules assume one sales line and a flat freight rate. Validate tolerances and contract terms before expanding the scope.
 
 Stop the demo with **docker compose --profile fde down**. The named volume retains entered records.
+
+## Populate the five applications with practice shipments
+
+Use the [demo data loader and scenario answer key](demos/README.md) to create seven synthetic shipments through the deployed portal, verify all 35 departmental records, and rehearse a correction without overwriting earlier exercises.
