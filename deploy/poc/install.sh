@@ -29,10 +29,13 @@ source /etc/lsk-poc.env
 netrc=$(mktemp)
 trap 'rm -f "$netrc"' EXIT
 printf 'machine 127.0.0.1 login viewer password %s\n' "$REVIEW_PASSWORD" > "$netrc"
-if ! curl --noproxy '*' --netrc-file "$netrc" --connect-timeout 3 --max-time 30 \
-    --retry 15 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8110/ >/dev/null; then
+check_page() {
+  curl --noproxy '*' --netrc-file "$netrc" --connect-timeout 3 --max-time 30 \
+    --retry 15 --retry-delay 1 --retry-connrefused -fsS "http://127.0.0.1:8110/$1" >/dev/null
+}
+if ! check_page "" || ! check_page knowledge || ! check_page observability; then
   echo "PoC readiness failed. Inspect: sudo journalctl -u lsk-poc -n 60 --no-pager" >&2
   if [[ -n "$previous" ]]; then activate "$previous"; else systemctl stop lsk-poc; fi
   exit 1
 fi
-echo 'Read-only PoC queue is responding on port 8110.'
+echo 'Read-only PoC queue, knowledge base and observability pages are responding on port 8110.'
