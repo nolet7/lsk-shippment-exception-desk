@@ -14,12 +14,13 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from src import investigation
+from src.agents import coordinator as investigation
+from src.agents.specialists import DOMAINS, FOCUS
+from src.ml.cutoff_risk import priority
+from src.observability import agent_activity, telemetry
 from src.operations import store, views
-from src.pipeline import agent_activity, telemetry
 from src.pipeline.checks import reconcile
-from src.pipeline.evidence import PROCEDURES, evidence
-from src.pipeline.risk import priority
+from src.rag.evidence import PROCEDURES, evidence
 
 login = HTTPBasic()
 DEFAULT_CASES = "S-1042,S-1043,S-1044," + ",".join(f"DEMO-A-{i}" for i in range(2001, 2008))
@@ -97,7 +98,7 @@ def revision(s, packet):
 def agent_rows(checks, version):
     activity = agent_activity.latest(version)
     rows = []
-    for domain, (name, codes) in investigation.DOMAINS.items():
+    for domain, (name, codes) in DOMAINS.items():
         if checks is None:
             detail = "Waiting for source records"
         else:
@@ -193,7 +194,7 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
                   f'<p>Source revisions: {h(s["source_version"])}. Accounting revision: {journal[0] if journal else "—"}.</p>')
     action = "/case/" + case + "/investigate?" + urlencode({"version": version, "token": run_token(version)})
     buttons = "".join(f'<button type="submit" formaction="{h(action + "&focus=" + key)}">{title}</button> '
-                      for key, title in investigation.FOCUS.items())
+                      for key, title in FOCUS.items())
     body += panel("AI investigation", '<p>Choose a review focus to build a cited handoff for Finance.</p>'
                   f'<form id="agent-run" data-status="/case/{h(case)}/agents" method="post" action="{h(action)}">{buttons}</form><p id="run-message" role="status"></p><script src="/assets/agent-status.js" defer></script>')
     form = (f'<form method="get"><label>Question about an open exception<input name="q" maxlength="400" '
@@ -210,7 +211,7 @@ def run_token(version):
 
 @app.post("/case/{case}/investigate", response_class=HTMLResponse)
 def investigate_case(case: str, version: str, token: str, focus: str = "finance"):
-    if focus not in investigation.FOCUS or not secrets.compare_digest(token, run_token(version)):
+    if focus not in FOCUS or not secrets.compare_digest(token, run_token(version)):
         raise HTTPException(403, "Open the shipment and choose a review focus.")
     packet = records(case)[case]
     s = snapshot(case, packet)
@@ -240,7 +241,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
         body += panel(report["agent"], f'<p><strong>{h(report["status"])}</strong> · {h(report["engine"])} · {h(actions)}</p>')
     score = run["risk"]["probability_open_at_cutoff"]
     body += panel("Triage", f'<p>Estimated cutoff risk: {score:.0%} (synthetic model). '
-                  f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {investigation.FOCUS[focus]}.</p>')
+                  f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {FOCUS[focus]}.</p>')
     for index, fact in enumerate(run["facts"], 1):
         passage = next((p["text"] for p in fact["passages"] if p["id"] == fact["citation"]), "")
         body += panel(f'{index}. {fact["owner"]}', f'<p>{h(fact["finding"])}</p><p>{h(fact["action"])}</p>'
@@ -298,7 +299,7 @@ def observability():
                   f'stale revision rejections · {totals["capacity denied"]} capacity rejections</p>')
     if not events:
         body += panel("No runs recorded", "Investigate an allowlisted shipment to populate this view.")
-    for name, _ in investigation.DOMAINS.values():
+    for name, _ in DOMAINS.values():
         rows = [r for r in reports if r["agent"] == name]
         if not rows:
             continue

@@ -3,7 +3,7 @@ from functools import lru_cache
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from src.pipeline.evidence import PROCEDURES
+from src.rag.evidence import PROCEDURES
 
 
 @lru_cache(maxsize=8)

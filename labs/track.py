@@ -2,7 +2,7 @@
 import mlflow
 from sklearn.metrics import average_precision_score, brier_score_loss
 
-from src.app import estimator
+from src.ml.cutoff_risk import estimator
 
 model, features, y = estimator()
 p = model.predict_proba(features)[:, 1]

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from demos.load_shipments import SCENARIOS, records
 from src import showcase
-from src.investigation import investigate
+from src.agents.coordinator import investigate
 from src.operations import store
 
 

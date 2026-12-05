@@ -32,8 +32,13 @@ The GCP viewer runs a **multi-agent investigation**. A coordinator dispatches bi
 | Directory | Responsibility |
 |---|---|
 | `src/operations/` | Five departmental applications, validation and durable SQLite revisions |
-| `src/pipeline/` | Reconciliation, cutoff-risk estimation and procedure retrieval shared by both deployments |
-| `src/investigation.py` | Model adapters, structured planning, citation checks and local fallback |
+| [`src/agents/`](src/agents) | Coordinator and concurrent billing and freight specialists |
+| [`src/rag/`](src/rag) | Live scoped passage retrieval and standalone procedure lookup |
+| [`src/ml/`](src/ml) | Synthetic cutoff-risk model, features and scoring |
+| [`src/llm/`](src/llm) | OpenRouter and Vertex planning adapters, provider limits and plan caching |
+| [`src/guardrails/`](src/guardrails) | Plan schema, tool allowlist and citation verification |
+| [`src/observability/`](src/observability) | Per-case live activity and persistent dashboard metrics |
+| [`src/pipeline/`](src/pipeline) | Shared deterministic financial reconciliation |
 | `src/showcase.py` | Authenticated GCP queue, case comparison and investigation handoff |
 | `src/app.py`, `src/ui.py` | Three workshop API entry points and Streamlit client |
 | `data/`, `demos/`, `labs/` | Reference procedures, synthetic scenarios, traffic and learning exercises |

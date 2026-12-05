@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from .checks import reconcile
+from src.pipeline.checks import reconcile
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 PROCEDURES = json.loads((DATA / "procedures.json").read_text())

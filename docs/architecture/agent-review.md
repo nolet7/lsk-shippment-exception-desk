@@ -30,6 +30,10 @@ flowchart TD
 
 **Effectiveness.** The dashboard aggregates up to 1,000 recent permitted delivered or rejected attempts from a capped 10,000-event SQLite store on the VM. It shows per-agent latency, warning counts, citation coverage and agreement with an already recorded Finance decision. Repeated reviews count separately. A cached plan counts as a review. Agreement is observational and an incomplete proxy for correctness. Independent labels, provider cost/usage, quality by cohort and matched manual-review times are still required to establish business effectiveness. Unexpected server crashes and auth denials require service/access logs; the dashboard is not a comprehensive security audit.
 
+## Follow the code
+
+Start in [the viewer](../../src/showcase.py). Its investigation endpoint calls [the coordinator](../../src/agents/coordinator.py), which reconciles the shipment and attaches the [ML cutoff score](../../src/ml/cutoff_risk.py). [Billing and freight specialists](../../src/agents/specialists.py) call [the passage retriever](../../src/rag/retrieval.py) over [versioned procedures](../../data/procedures.json). [The LLM adapter](../../src/llm/planner.py) submits a scoped plan and applies [the plan guardrails](../../src/guardrails/plan.py). After a revision recheck, the viewer records the outcome in [the telemetry store](../../src/observability/telemetry.py).
+
 ## Demonstrate the integration
 
 1. Visit `/knowledge` as viewer. Find the freight procedure and its two passage IDs.

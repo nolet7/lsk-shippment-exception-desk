@@ -6,6 +6,8 @@ from unittest.mock import patch
 import httpx
 
 from src import showcase
+from src.guardrails import plan
+from src.llm import planner
 from src.operations import store
 
 
@@ -63,9 +65,9 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [
                 {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"steps": steps})}]}}]})
 
-        showcase.investigation.model_plan.cache_clear()
+        planner.model_plan.cache_clear()
         with patch.dict(os.environ, VERTEX_MODEL="test-model", VERTEX_API_KEY="test"), patch(
-                "src.investigation.httpx.post", side_effect=generate) as model:
+                "src.llm.planner.httpx.post", side_effect=generate) as model:
             for _ in range(2):
                 handoff = await self.client.post(action)
                 self.assertEqual(handoff.status_code, 200)
@@ -80,10 +82,9 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post(action)).status_code, 409)
 
     def test_invented_citation_is_rejected(self):
-        investigation = showcase.investigation
-        step = investigation.Step(code="FREIGHT", tool="compare_invoice_to_rate", procedure="invented", passage="invented", records=["FI-92"])
-        with self.assertRaises(investigation.ReviewRequired):
-            investigation.verified(investigation.Plan(steps=[step]),
+        step = plan.Step(code="FREIGHT", tool="compare_invoice_to_rate", procedure="invented", passage="invented", records=["FI-92"])
+        with self.assertRaises(plan.ReviewRequired):
+            plan.verified(plan.Plan(steps=[step]),
                                    {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"]}})
 
     def test_openrouter_investigation(self):
@@ -101,10 +102,10 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
                         OPENROUTER_MODEL="openai/gpt-4o-mini"):
-            with patch("src.investigation.httpx.post", side_effect=generate):
+            with patch("src.llm.planner.httpx.post", side_effect=generate):
                 run = showcase.investigation.investigate(packet, "finance")
                 self.assertIn("OpenRouter investigation planner", run["engine"])
-            with patch("src.investigation.httpx.post", side_effect=httpx.ConnectError("offline")):
+            with patch("src.llm.planner.httpx.post", side_effect=httpx.ConnectError("offline")):
                 run = showcase.investigation.investigate(packet, "billing")
                 self.assertIn("Local ML", run["engine"])
                 self.assertTrue(run["warning"])
@@ -133,7 +134,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             return real(domain, *args)
 
         with patch.dict(os.environ, LSK_AI_PROVIDER="vertex", VERTEX_API_KEY="", VERTEX_MODEL=""), patch(
-                "src.investigation.specialist", side_effect=slow_agent):
+                "src.agents.coordinator.specialist", side_effect=slow_agent):
             requests = [asyncio.create_task(self.client.post(action)) for _ in range(4)]
             try:
                 self.assertTrue(await asyncio.to_thread(full.wait, 8))
@@ -167,7 +168,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
 
         packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
-                        OPENROUTER_MODEL="test/scoped"), patch("src.investigation.openrouter_text", side_effect=generate):
+                        OPENROUTER_MODEL="test/scoped"), patch("src.llm.planner.openrouter_text", side_effect=generate):
             run = showcase.investigation.investigate(packet, "billing")
         billing, freight = run["agents"]
         self.assertTrue(billing["warning"])
@@ -222,22 +223,22 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("S-1042", (await self.client.get("/observability")).text)
 
     def test_cross_domain_retrieval_and_bad_model_citations(self):
-        from src.pipeline.knowledge import retrieve
+        from src.rag.retrieval import retrieve
 
         self.assertEqual(retrieve("billing", "FREIGHT", "carrier invoice"), [])
         facts = {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"],
                              "passages": [{"id": "DEMO-FR@1#1"}]}}
         for tool, passage in [("approve_payment", "DEMO-FR@1#1"), ("compare_invoice_to_rate", "DEMO-WT@1#1")]:
-            step = showcase.investigation.Step(code="FREIGHT", tool=tool, procedure="DEMO-FR@1",
+            step = plan.Step(code="FREIGHT", tool=tool, procedure="DEMO-FR@1",
                                                passage=passage, records=["FI-92"])
-            with self.assertRaises(showcase.investigation.ReviewRequired):
-                showcase.investigation.verified(showcase.investigation.Plan(steps=[step]), facts)
+            with self.assertRaises(plan.ReviewRequired):
+                plan.verified(plan.Plan(steps=[step]), facts)
 
     def test_untrusted_identifier_stays_local(self):
         packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
         packet["invoice"] = "invoice with unstructured directions"
         with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="test",
-                        OPENROUTER_MODEL="test/scoped"), patch("src.investigation.openrouter_text",
+                        OPENROUTER_MODEL="test/scoped"), patch("src.llm.planner.openrouter_text",
                                                                return_value='{"steps":[]}') as model:
             report = showcase.investigation.investigate(packet, "freight")
         self.assertIn("outbound validation", report["agents"][0]["warning"])

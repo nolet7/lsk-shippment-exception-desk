@@ -6,7 +6,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .checks import reconcile
+from src.pipeline.checks import reconcile
 
 
 @lru_cache(maxsize=1)
