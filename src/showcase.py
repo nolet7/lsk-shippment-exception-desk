@@ -186,13 +186,19 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
                             "Reload the shipment and investigate the new revision.")), status_code=409)
     if current != version:
         return stale_response()
-    run = investigation.investigate(s, focus)
+    try:
+        run = investigation.investigate(s, focus)
+    except investigation.CapacityExceeded as exc:
+        raise HTTPException(429, "Investigations are busy. Retry shortly.", headers={"Retry-After": "2"}) from exc
     if records(case)[case] != packet:
         return stale_response()
     checks = run["checks"]
     body = back + f'<h1>Investigation handoff</h1><p>{h(case)} · {h(run["engine"])}</p>'
     if run["warning"]:
         body += panel("Model review required", h(run["warning"]))
+    for report in run["agents"]:
+        actions = ", ".join(fact["tool"] for fact in report["facts"]) or "No open checks"
+        body += panel(report["agent"], f'<p>{h(report["engine"])} · {h(actions)}</p>')
     score = run["risk"]["probability_open_at_cutoff"]
     body += panel("Triage", f'<p>Estimated cutoff risk: {score:.0%} (synthetic model). '
                   f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {investigation.FOCUS[focus]}.</p>')

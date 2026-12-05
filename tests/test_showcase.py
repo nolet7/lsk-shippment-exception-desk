@@ -58,8 +58,8 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
 
         def generate(url, **kwargs):
             packet = json.loads(kwargs["json"]["contents"][0]["parts"][0]["text"])
-            steps = [{"code": code, "procedure": packet["findings"][code]["procedure"],
-                      "records": packet["findings"][code]["records"]} for code in ("FREIGHT", "WEIGHT")]
+            steps = [{"code": code, "tool": packet["tools"][code], "procedure": packet["findings"][code]["procedure"],
+                      "records": packet["findings"][code]["records"]} for code in packet["findings"]]
             return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [
                 {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"steps": steps})}]}}]})
 
@@ -71,7 +71,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(handoff.status_code, 200)
                 self.assertIn("Gemini investigation planner", handoff.text)
                 self.assertLess(handoff.text.index("Freight Sourcing Analyst"), handoff.text.index("Chief Scales Clerk"))
-            model.assert_called_once()
+            self.assertEqual(model.call_count, 2)
         with patch.dict(os.environ, VERTEX_MODEL="", VERTEX_API_KEY=""):
             self.assertIn("Local ML triage", (await self.client.post(action)).text)
         self.assertEqual(len(store.history("accounting", "S-1042")), 1)
@@ -81,7 +81,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
 
     def test_invented_citation_is_rejected(self):
         investigation = showcase.investigation
-        step = investigation.Step(code="FREIGHT", procedure="invented", records=["FI-92"])
+        step = investigation.Step(code="FREIGHT", tool="compare_invoice_to_rate", procedure="invented", records=["FI-92"])
         with self.assertRaises(investigation.ReviewRequired):
             investigation.verified(investigation.Plan(steps=[step]),
                                    {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"]}})
@@ -94,7 +94,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(headers["Authorization"], "Bearer demo")
             self.assertEqual(json["model"], "openai/gpt-4o-mini")
             facts = codec.loads(json["messages"][1]["content"])["findings"]
-            steps = [{"code": code, "procedure": f["procedure"], "records": f["records"]} for code, f in facts.items()]
+            steps = [{"code": code, "tool": f["tool"], "procedure": f["procedure"], "records": f["records"]} for code, f in facts.items()]
             return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [
                 {"finish_reason": "stop", "message": {"content": codec.dumps({"steps": steps})}}]})
 
@@ -108,3 +108,67 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
                 run = showcase.investigation.investigate(packet, "billing")
                 self.assertIn("Local ML", run["engine"])
                 self.assertTrue(run["warning"])
+
+    async def test_concurrent_viewers_receive_backpressure_then_recover(self):
+        import asyncio
+        import html
+        import re
+        from threading import Event, Lock
+
+        page = (await self.client.get("/case/S-1042")).text
+        action = html.unescape(re.search(r'formaction="([^"]+focus=freight)"', page)[1])
+        full = Event()
+        release = Event()
+        lock = Lock()
+        seen = []
+        real = showcase.investigation.specialist
+
+        def slow_agent(domain, *args):
+            with lock:
+                seen.append(domain)
+                if len(seen) == 8:
+                    full.set()
+            if not release.wait(12):
+                raise RuntimeError("Test workers timed out")
+            return real(domain, *args)
+
+        with patch.dict(os.environ, LSK_AI_PROVIDER="vertex", VERTEX_API_KEY="", VERTEX_MODEL=""), patch(
+                "src.investigation.specialist", side_effect=slow_agent):
+            requests = [asyncio.create_task(self.client.post(action)) for _ in range(4)]
+            try:
+                self.assertTrue(await asyncio.to_thread(full.wait, 8))
+                busy = await self.client.post(action)
+                self.assertEqual(busy.status_code, 429)
+                self.assertEqual(busy.headers["retry-after"], "2")
+            finally:
+                release.set()
+                responses = await asyncio.gather(*requests)
+            self.assertTrue(all(response.status_code == 200 for response in responses))
+            self.assertEqual(seen.count("billing"), 4)
+            self.assertEqual(seen.count("freight"), 4)
+            self.assertEqual((await self.client.post(action)).status_code, 200)
+        self.assertEqual(len(store.history("accounting", "S-1042")), 1)
+
+    def test_one_invalid_agent_plan_preserves_the_other_handoff(self):
+        import json
+
+        def generate(model, payload):
+            packet = json.loads(payload)
+            self.assertEqual(set(packet["findings"]), set(packet["tools"]))
+            if packet["agent"] == "Billing agent":
+                self.assertEqual(set(packet["tools"]), {"WEIGHT"})
+                return '{"steps":[]}'
+            self.assertEqual(set(packet["tools"]), {"FREIGHT"})
+            fact = packet["findings"]["FREIGHT"]
+            return json.dumps({"steps": [{"code": "FREIGHT", "tool": fact["tool"],
+                                          "records": fact["records"], "procedure": fact["procedure"]}]})
+
+        packet = showcase.snapshot("S-1042", showcase.records("S-1042")["S-1042"])
+        with patch.dict(os.environ, LSK_AI_PROVIDER="openrouter", OPENROUTER_API_KEY="demo",
+                        OPENROUTER_MODEL="test/scoped"), patch("src.investigation.openrouter_text", side_effect=generate):
+            run = showcase.investigation.investigate(packet, "billing")
+        billing, freight = run["agents"]
+        self.assertTrue(billing["warning"])
+        self.assertFalse(freight["warning"])
+        self.assertIn("OpenRouter", freight["engine"])
+        self.assertEqual((run["checks"]["billing"], run["checks"]["carrier_invoice"]), ("hold", "hold"))

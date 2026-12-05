@@ -72,3 +72,28 @@ flowchart TD
 | Streamlit desk | 8501 | Calls the three APIs and checks source versions before presenting results. |
 
 The GCP viewer imports the same pipeline functions in-process and reads SQLite directly. Deploying the viewer does not start the three workshop API servers.
+
+## Concurrent specialist agents
+
+```mermaid
+flowchart TD
+    A["Authenticated viewer · current case"] --> Q{"Coordinator capacity available?"}
+    Q -->|No| B["HTTP 429 · Retry-After"]
+    Q -->|Yes| S["Reconcile one revision and score urgency"]
+    S --> BA["Billing agent · order, ticket, BOL"]
+    S --> FA["Freight agent · invoice and rate card"]
+    BA --> V["Validate tool, complete findings and citations per agent"]
+    FA --> V
+    V --> H["Coordinator merges both reports in requested order"]
+    H --> C{"Source and Finance revisions still current?"}
+    C -->|Yes| F["Finance reviews both recommendations"]
+    C -->|No| R["409 · reload shipment"]
+```
+
+The coordinator is deterministic. Two specialist workers run independently on each admitted investigation. Billing checks missing tickets, weight and contract price. Freight checks carrier rates. Each worker builds an evidence packet limited to its own open exceptions. With OpenRouter or Vertex configured, each specialist with findings can issue one planning request on a cache miss. The response must select the prescribed evidence tool for every code and reproduce the cited records and procedure. Precomputed read-only checks supply the evidence. The model never executes arbitrary tools. An invalid plan, unavailable provider or exhausted provider slot yields a labeled local handoff for that specialist; the other worker can still finish.
+
+The current single-process VM admits four simultaneous investigations, uses eight specialist threads and permits two simultaneous outbound model calls. These are resource limits for the small PoC VM, not measured enterprise throughput. Busy callers receive 429 and a two-second Retry-After. Clients should back off with jitter. Clean domains skip provider calls. Each worker makes at most one outbound call per investigation. Cache entries are local to the process; simultaneous identical misses can still generate duplicate calls.
+
+**Reproduce the burst test.** Run `python -m unittest discover -s tests -p test_showcase.py -v`. The concurrency test submits four authenticated investigations to the HTTP app, waits until eight specialist workers are active, checks the fifth response and retry hint, releases the workers and verifies that the next investigation succeeds and the journal is unchanged. This exercises overload and recovery in-process, without spending model credits.
+
+**Enterprise pilot gate.** Replay the site's measured arrival mix, including hot cases and corrections, against a staging deployment. Record sustained investigations/second, p50/p95 latency, 429 rate, per-agent fallback rate, model spend and stale-revision rate. Agree thresholds with Finance and IT. Multi-instance deployment needs shared admission and provider quotas, durable work dispatch with idempotent revision keys, a shared transactional store and named operator identities. Each new process otherwise multiplies today's local limits.

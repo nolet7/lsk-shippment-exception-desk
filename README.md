@@ -14,6 +14,8 @@ A bulk sugar distributor needs two answers before cutoff. Can Finance bill the c
 | Run the three FDE services independently with Docker Compose | [Local workshop](docs/local-workshop.md) |
 | Prepare the presentations, exams and independent assignment | [Assessment](delivery/assessment.md) · [Field guide](docs/LSK_Shipment_Capstone_Field_Guide.pdf) |
 
+The GCP viewer runs a **multi-agent investigation**. A coordinator dispatches billing and freight specialists concurrently. Each receives its own evidence and returns a checked handoff; Finance retains approval authority. [Agent workflow and concurrency limits](docs/architecture/workflows.md#concurrent-specialist-agents)
+
 ## Five-minute business demo
 
 1. Open **DEMO-A-2001** in the legacy operator portal on port **8100**. In its original seed, dispatch declares 24,000 kg, the scale shows 23,750 kg net, and the carrier bills $1,025 against a $950 flat rate.
