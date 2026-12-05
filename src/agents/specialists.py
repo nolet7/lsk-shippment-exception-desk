@@ -26,7 +26,7 @@ def finding(code, s, checks):
     return f"Carrier invoice USD {s['freight_usd']}; flat rate USD {s['rate_usd']}; difference USD {checks['freight_delta_usd']}."
 
 
-def specialist(domain, checks, snapshot, focus):
+def specialist(domain, checks, snapshot, focus, question=""):
     started = monotonic()
     name, allowed = DOMAINS[domain]
     facts = {}
@@ -35,6 +35,10 @@ def specialist(domain, checks, snapshot, focus):
         if code in allowed:
             proc = PROCEDURES[code]
             passages = retrieve(domain, code, f"{finding(code, snapshot, checks)} {proc['action']} {FOCUS[focus]}")
+            if question:
+                relevant = retrieve(domain, code, question)
+                if relevant:
+                    passages = relevant
             if not passages:
                 missing.append(code)
             facts[code] = {"passages": passages, "owner": proc["owner"], "action": proc["action"], "procedure": proc["ref"],

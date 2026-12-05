@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Form, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
+from src.agents import ask
 from src.agents import coordinator as investigation
 from src.agents.specialists import DOMAINS, FOCUS
 from src.ml.cutoff_risk import priority
@@ -203,6 +204,7 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
         answer = evidence(s, q)
         form += (f'<p>{h(answer["action"])} · {h(answer["ref"])} · {h(", ".join(answer["records"]))}</p>'
                  if answer["status"] == "draft" else '<p>Manual review required. No supporting procedure matched.</p>')
+    body += question_panel(case, version)
     return views.SHELL.substitute(title=case, body=body + panel("Procedure lookup", form))
 
 def run_token(version):
@@ -323,3 +325,52 @@ def observability():
         details = "".join(parts)
         body += panel(f'Run {event["id"]} · {event["created"]} UTC · {event["shipment"]}', f'<p>{h(event["outcome"])}</p>' + details)
     return views.SHELL.substitute(title="Agent observability", body=body)
+
+
+def question_panel(case, version, role="finance"):
+    options = "".join(f'<option value="{key}"{" selected" if key == role else ""}>{h(name)}</option>'
+                      for key, (name, _) in ask.ROLES.items())
+    form = (f'<form method="post" action="/case/{h(case)}/ask">'
+            f'<input type="hidden" name="version" value="{h(version)}">'
+            f'<input type="hidden" name="token" value="{run_token(version)}">'
+            f'<label>Review role<select name="role">{options}</select></label>'
+            '<label>Your question<textarea name="question" rows="3" maxlength="400" required '
+            'placeholder="Why is carrier payable on hold?"></textarea></label>'
+            '<button type="submit">Ask agent</button></form>')
+    hint = ("<p>Choose a role to focus the answer. Try asking about a carrier variance, a scale ticket, "
+            "a contract price, a billing hold, or cutoff risk. The shared demo viewer can choose any role.</p>")
+    return panel("Ask an agent", hint + form)
+
+
+@app.post("/case/{case}/ask", response_class=HTMLResponse)
+def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: Annotated[str, Form(max_length=64)],
+              role: Annotated[str, Form(max_length=20)], question: Annotated[str, Form(min_length=1, max_length=400)]):
+    packet = records(case)[case]
+    s = snapshot(case, packet)
+    if role not in ask.ROLES or not secrets.compare_digest(token, run_token(version)):
+        raise HTTPException(403, "Open the shipment and select a supported review role.")
+    if revision(s, packet) != version:
+        raise HTTPException(409, "Shipment records changed. Reopen the case and ask again.")
+    try:
+        result = ask.answer(s, role, question.strip(), packet.get("accounting", (0, {}))[1])
+    except investigation.CapacityExceeded as exc:
+        raise HTTPException(429, "Agents are busy. Try again shortly.", headers={"Retry-After": "2"}) from exc
+    if records(case)[case] != packet:
+        raise HTTPException(409, "Shipment records changed. Reopen the case and ask again.")
+    body = NAV + f'<p><a href="/case/{h(case)}">Return to {h(case)}</a></p><h1>Agent answer</h1>'
+    content = f'<p><strong>{h(ask.ROLES[role][0])}</strong> · {h(case)}</p><p>{h(question)}</p>'
+    if result["message"]:
+        content += f'<p>{h(result["message"])}</p>'
+    content += "".join(f'<p>{h(line)}</p>' for line in result["lines"])
+    body += panel("Shipment response", content + f'<p>Source revision: {h(version)}</p>')
+    for report in result["reports"]:
+        details = f'<p>{h(report["engine"])}</p>'
+        if report["warning"]:
+            details += f'<p>{h(report["warning"])}</p>'
+        for fact in report["facts"]:
+            excerpt = next((p["text"] for p in fact["passages"] if p["id"] == fact["citation"]), "")
+            details += (f'<p>{h(fact["finding"])} {h(fact["action"])}</p>'
+                        f'<p>Owner: {h(fact["owner"])} · Records: {h(", ".join(fact["records"]))} · '
+                        f'Policy: {h(fact["citation"]) or "Manual review"}</p><blockquote>{h(excerpt)}</blockquote>')
+        body += panel(report["agent"], details)
+    return views.SHELL.substitute(title="Agent answer", body=body + question_panel(case, version, role))

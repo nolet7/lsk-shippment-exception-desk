@@ -4,7 +4,7 @@ A bulk sugar distributor needs two answers before cutoff. Can Finance bill the c
 
 ## Live AI workflow
 
-On the authenticated viewer (port 8110), open **Knowledge base** to inspect the eight versioned policy passages and **Agent observability** to inspect operational results. Run an investigation from the queue to populate the dashboard. [Staff engineering review and acceptance walkthrough](docs/architecture/agent-review.md).
+On the authenticated viewer (port 8110), open **Knowledge base** to inspect the eight versioned policy passages and **Agent observability** to inspect operational results. Run an investigation from the queue to populate the dashboard. On a shipment, use **Ask an agent** to select a review role and ask about billing, freight, weight, pricing, or cutoff risk. The shared viewer role selector focuses answers for the demo. It does not grant identity-based access or authority to modify source records. [Staff engineering review and acceptance walkthrough](docs/architecture/agent-review.md).
 
 ## Start here
 

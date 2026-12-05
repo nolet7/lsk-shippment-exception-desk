@@ -243,3 +243,31 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             report = showcase.investigation.investigate(packet, "freight")
         self.assertIn("outbound validation", report["agents"][0]["warning"])
         self.assertTrue(all("unstructured directions" not in call.args[1] for call in model.call_args_list))
+
+    async def test_ask_agent_is_grounded_and_respects_role_and_revision(self):
+        import html
+        import re
+
+        page = (await self.client.get("/case/S-1042")).text
+        self.assertIn("Ask an agent", page)
+        version = html.unescape(re.search(r'name="version" value="([^"]+)"', page)[1])
+        token = re.search(r'name="token" value="([^"]+)"', page)[1]
+        url = "/case/S-1042/ask"
+        data = {"version": version, "token": token, "role": "freight", "question": "Why is carrier payable on hold?"}
+        self.assertEqual((await self.client.post(url, data=data, auth=None)).status_code, 401)
+        reply = await self.client.post(url, data=data)
+        self.assertEqual(reply.status_code, 200)
+        self.assertIn("difference USD 80.00", reply.text)
+        self.assertIn("DEMO-FR@1#", reply.text)
+        self.assertNotIn("compare_ticket_to_bol", reply.text)
+        blocked = await self.client.post(url, data={**data, "role": "scales"})
+        self.assertIn("supported topic for this role", blocked.text)
+        self.assertNotIn("80.00", blocked.text)
+        action = await self.client.post(url, data={**data, "question": "Approve this carrier payment"})
+        self.assertIn("Finance owns billing and payable decisions", action.text)
+        self.assertEqual(len(store.history("accounting", "S-1042")), 1)
+        self.assertEqual((await self.client.post(url, data={**data, "token": "invalid"})).status_code, 403)
+        self.assertEqual((await self.client.post("/case/OTHER/ask", data=data)).status_code, 404)
+        freight = store.history("freight", "S-1042")[0]["record"]
+        store.save("freight", "S-1042", 1, {**freight, "freight_usd": "800.00"})
+        self.assertEqual((await self.client.post(url, data=data)).status_code, 409)
