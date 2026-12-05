@@ -6,6 +6,7 @@ User=lsk-legacy
 Group=lsk-legacy
 WorkingDirectory=/opt/lsk-poc/current
 EnvironmentFile=/etc/lsk-poc.env
+EnvironmentFile=-/etc/lsk-poc-ai.env
 Environment=DB_PATH=/var/lib/lsk-legacy/registers.db
 Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/opt/lsk-poc/current/venv/bin/python -m uvicorn src.showcase:app --host 0.0.0.0 --port 8110

@@ -1,4 +1,6 @@
 """Read-only FDE showcase over explicitly selected training loads in the legacy ledger."""
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -6,11 +8,13 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
+from src import investigation
 from src.app import PROCEDURES, evidence, priority, reconcile
 from src.operations import store, views
 
@@ -148,6 +152,12 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
     body += panel("Decision evidence", f'<p>Ticket minus bill of lading: {h(delta) + " kg" if delta is not None else "Missing ticket"}. '
                   f'Carrier invoice minus flat rate: USD {h(check["freight_delta_usd"])}.</p>'
                   f'<p>Source revisions: {h(s["source_version"])}. Accounting revision: {journal[0] if journal else "—"}.</p>')
+    version = s["source_version"] + f"/finance-{journal[0] if journal else 0}"
+    action = "/case/" + case + "/investigate?" + urlencode({"version": version, "token": run_token(version)})
+    buttons = "".join(f'<button type="submit" formaction="{h(action + "&focus=" + key)}">{title}</button> '
+                      for key, title in investigation.FOCUS.items())
+    body += panel("AI investigation", '<p>Choose a review focus to build a cited handoff for Finance.</p>'
+                  f'<form method="post" action="{h(action)}">{buttons}</form>')
     form = (f'<form method="get"><label>Question about an open exception<input name="q" maxlength="400" '
             f'value="{h(q)}" required></label><button>Find supporting procedure</button></form>')
     if q:
@@ -155,3 +165,45 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
         form += (f'<p>{h(answer["action"])} · {h(answer["ref"])} · {h(", ".join(answer["records"]))}</p>'
                  if answer["status"] == "draft" else '<p>Manual review required. No supporting procedure matched.</p>')
     return views.SHELL.substitute(title=case, body=body + panel("Procedure lookup", form))
+
+def run_token(version):
+    return hmac.new(os.environ["REVIEW_PASSWORD"].encode(), version.encode(), hashlib.sha256).hexdigest()
+
+
+@app.post("/case/{case}/investigate", response_class=HTMLResponse)
+def investigate_case(case: str, version: str, token: str, focus: str = "finance"):
+    if focus not in investigation.FOCUS or not secrets.compare_digest(token, run_token(version)):
+        raise HTTPException(403, "Open the shipment and choose a review focus.")
+    packet = records(case)[case]
+    s = snapshot(case, packet)
+    journal = packet.get("accounting")
+    current = s["source_version"] + f"/finance-{journal[0] if journal else 0}" if s else None
+    back = f'<a href="/case/{h(case)}">Return to current shipment</a>'
+    def stale_response():
+        return HTMLResponse(views.SHELL.substitute(title=case, body=back + panel("Source records changed",
+                            "Reload the shipment and investigate the new revision.")), status_code=409)
+    if current != version:
+        return stale_response()
+    run = investigation.investigate(s, focus)
+    if records(case)[case] != packet:
+        return stale_response()
+    checks = run["checks"]
+    body = back + f'<h1>Investigation handoff</h1><p>{h(case)} · {h(run["engine"])}</p>'
+    if run["warning"]:
+        body += panel("Model review required", h(run["warning"]))
+    score = run["risk"]["probability_open_at_cutoff"]
+    body += panel("Triage", f'<p>Estimated cutoff risk: {score:.0%} (synthetic model). '
+                  f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {investigation.FOCUS[focus]}.</p>')
+    for index, fact in enumerate(run["facts"], 1):
+        body += panel(f'{index}. {fact["owner"]}', f'<p>{h(fact["finding"])}</p><p>{h(fact["action"])}</p>'
+                      f'<p>Evidence: {h(", ".join(fact["records"]))} · {h(fact["procedure"])}</p>')
+    if not run["facts"]:
+        body += panel("No open rule exceptions", "The available records passed the configured flat-rate checks.")
+    manual = journal[1] if journal else {}
+    decisions = "".join(f'<tr><th>{label}</th><td>{disposition(manual.get(key, "no journal entry"))}</td>'
+                        f'<td>{disposition(checks[result])}</td></tr>' for label, key, result in
+                        [("Customer billing", "billing", "billing"), ("Carrier payable", "payable", "carrier_invoice")])
+    body += panel("Human decision", '<table><tr><th>Decision</th><th>Recorded by Finance</th>'
+                  '<th>Proposed for review</th></tr>' + decisions + '</table>'
+                  f'<p>Finance records its decision in Financial Operations. Snapshot: {h(version)}.</p>')
+    return views.SHELL.substitute(title="Investigation handoff", body=body)

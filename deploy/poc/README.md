@@ -53,3 +53,17 @@ For a one-off presentation, share your browser window during a call. For indepen
 Keep that terminal open. Visit http://127.0.0.1:8110/ and sign in as **viewer**. Open “Open legacy order” on the desired shipment. A localhost link alone only works on a computer with an active tunnel. If IAP denies access, verify account, instance binding, port condition and Compute discovery permissions. If connection is refused, check service status and the firewall rule.
 
 **Revoke:** remove the reviewer's IAP binding and project discovery grant. For an immediate full shutdown of the showcase stop lsk-poc on the VM, remove the viewer firewall rule when unused, and rotate the viewer password before restarting for another cohort. The legacy service runs independently. Google references: [IAP TCP access and permissions](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding) and [start-iap-tunnel](https://docs.cloud.google.com/sdk/gcloud/reference/compute/start-iap-tunnel).
+
+## Run the AI investigation
+
+Open an allowlisted shipment in the viewer on port 8110. Under **AI investigation**, choose **Carrier payable first**, **Customer billing first**, or **Finance handoff**. Each run reads the current order, dispatch, scale ticket, freight invoice and available Finance journal. Rules compute discrepancies, a locally trained synthetic ML model scores cutoff risk, and each open exception selects its versioned procedure and owner. The reviewer sees the proposed decisions beside the recorded Finance decisions. Use the operator portal on port 8100 for human review and sign-off.
+
+For the original DEMO-A-2001, show the 250 kg shortfall and the $75 freight overage. In this training scenario, after simulating independent confirmation of the scale correction, change gross weight to 40,000 kg with tare 16,000 kg in Weighbridge. Reload the case and run the investigation again. Billing becomes ready for review while the disputed carrier charge still needs Freight Sourcing. This exercise adds a scale revision. Record the Finance decision separately.
+
+**Optional Gemini planning.** The default workflow runs locally. To enable the model, use a supported Vertex AI express mode model and key. The planner receives the selected focus, shipment revision, open findings, transaction references, procedures and cutoff hours. It orders the handoff. The application checks every returned procedure and record reference before display and uses local findings when the model is unavailable. Only enable this for approved demo data. Provider calls may incur charges.
+
+After deploying, connect to the VM through the owner SSH tunnel and run this inside its shell:
+
+    sudo bash /opt/lsk-poc/current/deploy/poc/configure-ai.sh
+
+Enter the model ID and key at the prompts. Open a shipment with an exception and run the investigation. A successful provider response displays **Gemini investigation planner** with the model ID. To switch back to local mode, remove /etc/lsk-poc-ai.env on the VM and restart lsk-poc.

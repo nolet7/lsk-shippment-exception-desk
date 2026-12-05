@@ -46,3 +46,42 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Awaiting source records", (await self.client.get("/case/PARTIAL")).text)
         self.assertIn("S-1043", (await self.client.get("/")).text)
         self.assertIn("Manual review required", (await self.client.get("/case/S-1043?q=payment")).text)
+
+    async def test_investigation_uses_model_and_rejects_stale_forms(self):
+        import html
+        import json
+        import re
+
+        page = (await self.client.get("/case/S-1042")).text
+        action = html.unescape(re.search(r'formaction="([^"]+focus=freight)"', page)[1])
+        self.assertEqual((await self.client.post(action, auth=None)).status_code, 401)
+
+        def generate(url, **kwargs):
+            packet = json.loads(kwargs["json"]["contents"][0]["parts"][0]["text"])
+            steps = [{"code": code, "procedure": packet["findings"][code]["procedure"],
+                      "records": packet["findings"][code]["records"]} for code in ("FREIGHT", "WEIGHT")]
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [
+                {"finishReason": "STOP", "content": {"parts": [{"text": json.dumps({"steps": steps})}]}}]})
+
+        showcase.investigation.vertex_plan.cache_clear()
+        with patch.dict(os.environ, VERTEX_MODEL="test-model", VERTEX_API_KEY="test"), patch(
+                "src.investigation.httpx.post", side_effect=generate) as model:
+            for _ in range(2):
+                handoff = await self.client.post(action)
+                self.assertEqual(handoff.status_code, 200)
+                self.assertIn("Gemini investigation planner", handoff.text)
+                self.assertLess(handoff.text.index("Freight Sourcing Analyst"), handoff.text.index("Chief Scales Clerk"))
+            model.assert_called_once()
+        with patch.dict(os.environ, VERTEX_MODEL="", VERTEX_API_KEY=""):
+            self.assertIn("Local ML triage", (await self.client.post(action)).text)
+        self.assertEqual(len(store.history("accounting", "S-1042")), 1)
+        record = store.history("scales", "S-1042")[0]["record"]
+        store.save("scales", "S-1042", 1, {**record, "gross_kg": 35000})
+        self.assertEqual((await self.client.post(action)).status_code, 409)
+
+    def test_invented_citation_is_rejected(self):
+        investigation = showcase.investigation
+        step = investigation.Step(code="FREIGHT", procedure="invented", records=["FI-92"])
+        with self.assertRaises(investigation.ReviewRequired):
+            investigation.verified(investigation.Plan(steps=[step]),
+                                   {"FREIGHT": {"procedure": "DEMO-FR@1", "records": ["FI-92"]}})
