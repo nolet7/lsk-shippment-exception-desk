@@ -20,11 +20,11 @@ Open http://localhost:8100. Sign in as **operator** using OPERATIONS_PASSWORD. B
 
 | Application in LSK Operations | Owner | Work performed before the FDE |
 |---|---|---|
-| Sales order book | Sales & Planning Coordinator | Enter a PO, ordered kilograms, contract and order prices in USD per metric tonne, and hours to cutoff. |
-| Dispatch and bills of lading | Senior Operations Coordinator | Record the BOL ID and declared load weight. |
-| Weighbridge tickets | Chief Scales Clerk | Enter or correct gross, tare and ticket ID. |
-| Carrier rates and invoices | Freight Sourcing Analyst | Maintain the applicable flat rate and billed carrier amount for each shipment. |
-| Accounting review journal | Financial Accounting Coordinator | Compare source records manually, enter separate billing and payable dispositions and document why. |
+| LSK Order Management | Sales & Planning Coordinator | Enter a PO, ordered kilograms, contract and order prices in USD per metric tonne, and hours to cutoff. |
+| LSK Dispatch Management | Senior Operations Coordinator | Record the BOL ID and declared load weight. |
+| LSK Weighbridge Management | Chief Scales Clerk | Enter or correct gross, tare and ticket ID. |
+| LSK Freight Audit | Freight Sourcing Analyst | Maintain the applicable flat rate and billed carrier amount for each shipment. |
+| LSK Financial Operations | Financial Accounting Coordinator | Compare source records manually, enter separate billing and payable dispositions and document why. |
 
 The departments have separate browser forms and revision histories in a single local application. Each form can create a record for a new shipment ID or revise an existing one. A stale write returns 409. SQLite persists revisions in the Compose volume. The shared operator login is a single-site training convenience. The guide covers named identities and role-based isolation for the pilot.
 

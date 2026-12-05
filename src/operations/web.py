@@ -27,7 +27,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="LSK Operations", lifespan=lifespan)
+app = FastAPI(title="LSK Operations Suite", lifespan=lifespan)
 ui_auth = [Depends(operator)]
 
 
@@ -55,7 +55,7 @@ def stylesheet():
 @app.get("/apps/{department}", response_class=HTMLResponse, dependencies=ui_auth)
 def workspace(department=Depends(register_name), case: str = "", saved: int | None = None):
     if not case:
-        cases = store.cases(department)
+        cases = views.work_queue(department)
         case = "S-1042" if "S-1042" in cases or not cases else cases[0]
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", case):
         raise HTTPException(422, "Use letters, digits, a hyphen or an underscore for the shipment ID.")

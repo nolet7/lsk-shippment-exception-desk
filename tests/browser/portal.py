@@ -20,10 +20,15 @@ with tempfile.TemporaryDirectory() as d:
             p = ctx.new_page()
             base = 'http://127.0.0.1:18602'
             p.goto(base)
-            expect(p.get_by_role('heading', name='Shipment operations')).to_be_visible()
+            expect(p.get_by_role('heading', name='Operations workspace')).to_be_visible()
             for dept in ('sales', 'dispatch', 'scales', 'freight', 'accounting'):
                 p.goto(base + '/apps/' + dept)
                 expect(p.get_by_role('button', name='Save revision')).to_be_visible()
+            p.goto(base + '/apps/freight')
+            expect(p.get_by_role('heading', name='LSK Freight Audit')).to_be_visible()
+            p.get_by_label('Billed freight (USD)').fill('820.00')
+            p.get_by_role('button', name='Save revision').click()
+            expect(p.locator('.metrics')).to_contain_text('$20.00')
             p.goto(base + '/apps/scales')
             other = ctx.new_page()
             other.goto(p.url)
