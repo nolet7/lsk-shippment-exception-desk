@@ -26,7 +26,8 @@ label=$("${gc[@]}" compute instances describe "$name" --zone="$zone" --format='v
 ssh_vm() { "${gc[@]}" compute ssh "$name" --zone="$zone" --tunnel-through-iap --command="$1"; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-tar -czf "$work/release.tgz" -C "$root" --exclude=__pycache__ \
+# Archive committed Git blobs so Windows checkout filters cannot alter Linux scripts.
+git -C "$root" -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz --output="$work/release.tgz" HEAD -- \
   src/__init__.py src/operations data/registers.json deploy/gcloud
 for attempt in {1..24}; do
   if remote=$(ssh_vm 'mktemp -d /tmp/lsk-upload.XXXXXXXX'); then break; fi
