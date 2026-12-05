@@ -1,0 +1,157 @@
+"""Read-only FDE showcase over explicitly selected training loads in the legacy ledger."""
+import json
+import os
+import secrets
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+
+from src.app import PROCEDURES, evidence, priority, reconcile
+from src.operations import store, views
+
+login = HTTPBasic()
+DEFAULT_CASES = "S-1042,S-1043,S-1044," + ",".join(f"DEMO-A-{i}" for i in range(2001, 2008))
+h = views.h
+
+
+def reviewer(credentials: Annotated[HTTPBasicCredentials, Depends(login)]):
+    password = os.environ.get("REVIEW_PASSWORD", "")
+    if not password or credentials.username != "viewer" or not secrets.compare_digest(credentials.password, password):
+        raise HTTPException(401, "Viewer sign-in required", headers={"WWW-Authenticate": "Basic"})
+
+
+app = FastAPI(title="LSK Shipment Review", dependencies=[Depends(reviewer)], docs_url=None,
+              redoc_url=None, openapi_url=None)
+
+
+def records(case=None):
+    allowed = {key.strip() for key in os.getenv("SHOWCASE_CASES", DEFAULT_CASES).split(",") if key.strip()}
+    if case is not None and case not in allowed:
+        raise HTTPException(404, "Shipment unavailable")
+    keys = sorted(allowed) if case is None else [case]
+    if not keys:
+        return {}
+    db_path = Path(os.getenv("DB_PATH", "lsk-operations.db")).resolve()
+    try:
+        with closing(sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=4)) as db:
+            rows = db.execute(f"""WITH current AS (
+                SELECT shipment,register,MAX(revision) AS revision FROM entries
+                WHERE shipment IN ({','.join('?' for _ in keys)}) GROUP BY shipment,register)
+                SELECT shipment,register,revision,body FROM entries JOIN current
+                USING(shipment,register,revision)""", keys).fetchall()
+    except sqlite3.Error as exc:
+        raise HTTPException(503, "Legacy ledger unavailable. Use the established manual review process.") from exc
+    cases = {}
+    for shipment, register, revision, body in rows:
+        cases.setdefault(shipment, {})[register] = (revision, json.loads(body))
+    if case and case not in cases:
+        raise HTTPException(404, "Shipment unavailable")
+    return cases
+
+
+def snapshot(case, packet):
+    if not all(key in packet for key in store.SOURCE_REGISTERS):
+        return None
+    version = "/".join(f"{key}-{packet[key][0]}" for key in store.SOURCE_REGISTERS)
+    result = {"id": case, "source_version": f"{case}/{version}"}
+    for key in store.SOURCE_REGISTERS:
+        result.update(packet[key][1])
+    return result
+
+
+def panel(title, body):
+    return f'<section class="panel"><h2>{h(title)}</h2>{body}</section>'
+
+
+def source_links(case):
+    return '<nav aria-label="Legacy modules">' + ''.join(
+        f'<a href="/legacy/{d}/{h(case)}">{h(views.NAMES[d])}</a>' for d in views.NAMES) + '</nav>'
+
+
+def disposition(value):
+    return h(value.replace("_", " ").capitalize())
+
+
+@app.get("/assets/portal.css")
+def css():
+    return FileResponse(Path(views.__file__).parent / "portal.css", media_type="text/css")
+
+
+@app.get("/", response_class=HTMLResponse)
+def queue():
+    ranked = []
+    for case, packet in records().items():
+        s = snapshot(case, packet)
+        checks = reconcile(s) if s else None
+        risk = priority(s)["probability_open_at_cutoff"] if s else None
+        ranked.append((case, risk, checks))
+    ranked.sort(key=lambda row: (row[1] is None, -(row[1] or 0), row[0]))
+    rows = []
+    for case, risk, checks in ranked:
+        count = len(checks["exceptions"]) if checks else "Missing sources"
+        score = f"{risk:.0%}" if risk is not None else "—"
+        rows.append(f'<tr><th><a href="/case/{h(case)}">{h(case)}</a></th><td>{count}</td><td>{score}</td>'
+                    f'<td><a href="/legacy/sales/{h(case)}">Open legacy order</a></td></tr>')
+    table = ('<div class="wrap"><table><tr><th>Shipment</th><th>Open checks</th><th>Cutoff risk</th>'
+             '<th>Legacy workflow</th></tr>' + ''.join(rows) + '</table></div>')
+    body = ('<h1>Shipment exception desk</h1><p>Review permitted training shipments by estimated risk of remaining '
+            'open at cutoff. The ranking model uses synthetic training data.</p>' +
+            panel("Review queue", table if rows else "No permitted shipments are available."))
+    return views.SHELL.substitute(title="FDE showcase", body=body)
+
+
+@app.get("/legacy/{department}/{case}", response_class=HTMLResponse)
+def legacy(department: str, case: str):
+    if department not in views.PRODUCTS:
+        raise HTTPException(404)
+    packet = records(case)[case]
+    body = f'<a href="/">Review queue</a><h1>{h(views.PRODUCTS[department])}</h1>{source_links(case)}'
+    if department in packet:
+        revision, values = packet[department]
+        fields = ''.join(f'<dt>{h(views.LABELS[key])}</dt><dd>{h(value) or "—"}</dd>' for key,value in values.items())
+        body += panel(f"{case} · revision {revision}", f'<dl>{fields}</dl>')
+    else:
+        body += panel(case, "This register has no record for this shipment.")
+    body += f'<a href="/case/{h(case)}">Compare with the FDE recommendation →</a>'
+    return views.SHELL.substitute(title=views.PRODUCTS[department], body=body)
+
+
+@app.get("/case/{case}", response_class=HTMLResponse)
+def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
+    packet = records(case)[case]
+    body = f'<a href="/">← Review queue</a><h1>{h(case)}</h1>{source_links(case)}'
+    s = snapshot(case, packet)
+    if not s:
+        missing = ", ".join(views.NAMES[key] for key in store.SOURCE_REGISTERS if key not in packet)
+        return views.SHELL.substitute(title=case, body=body + panel("Awaiting source records", h(missing)))
+    check = reconcile(s)
+    journal = packet.get("accounting")
+    manual = journal[1] if journal else {}
+    comparisons = []
+    for label, key, suggested in [("Customer billing", "billing", check["billing"]),
+                                  ("Carrier payable", "payable", check["carrier_invoice"])]:
+        comparisons.append(f'<tr><th>{label}</th><td>{disposition(manual.get(key, "no journal entry"))}</td>'
+                           f'<td>{disposition(suggested)}</td></tr>')
+    body += panel("Finance decision and FDE recommendation",
+                  '<table><tr><th>Decision</th><th>Recorded by Finance</th><th>Suggested</th></tr>'
+                  + ''.join(comparisons) + '</table><p>Finance retains approval authority.</p>')
+    for code, refs in check["exceptions"].items():
+        proc = PROCEDURES[code]
+        body += panel(f'{code.title()} · {proc["owner"]}',
+                      f'<p>{h(proc["action"])}</p><p>Records: {h(", ".join(refs))} · {h(proc["ref"])}</p>')
+    delta = check["weight_delta_kg"]
+    body += panel("Decision evidence", f'<p>Ticket minus bill of lading: {h(delta) + " kg" if delta is not None else "Missing ticket"}. '
+                  f'Carrier invoice minus flat rate: USD {h(check["freight_delta_usd"])}.</p>'
+                  f'<p>Source revisions: {h(s["source_version"])}. Accounting revision: {journal[0] if journal else "—"}.</p>')
+    form = (f'<form method="get"><label>Question about an open exception<input name="q" maxlength="400" '
+            f'value="{h(q)}" required></label><button>Find supporting procedure</button></form>')
+    if q:
+        answer = evidence(s, q)
+        form += (f'<p>{h(answer["action"])} · {h(answer["ref"])} · {h(", ".join(answer["records"]))}</p>'
+                 if answer["status"] == "draft" else '<p>Manual review required. No supporting procedure matched.</p>')
+    return views.SHELL.substitute(title=case, body=body + panel("Procedure lookup", form))

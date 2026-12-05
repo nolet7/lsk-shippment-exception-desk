@@ -1,5 +1,7 @@
 # LSK Shipment Exception Desk
 
+**PoC branch:** [Deploy the FDE showcase, run the CTO demonstration and invite a read-only reviewer](deploy/poc/README.md). The legacy deployment and operator workflow continue on port 8100.
+
 LSK is a fictional bulk sugar distributor. Its staff already have software to enter customer orders, issue bills of lading, record scale readings, check carrier invoices and keep a manual accounting journal. A shipment ID connects the departments. A clerk still has to open four registers, compare their records and decide whether to hold customer billing, the carrier payable, or both.
 
 **CTO mandate.** Give reviewers one evidence-backed view of a shipment and a prioritized exception queue workflow. Keep departmental staff responsible for corrections and Finance responsible for financial decisions. Start on one site and one flat-rate lane. The runnable desk scores individual shipments; portfolio-wide queue sorting is a pilot task.

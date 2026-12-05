@@ -1,0 +1,4 @@
+-r ../gcloud/requirements.txt
+httpx>=0.25,<1
+scikit-learn>=1.3,<2
+numpy>=1.24,<3
