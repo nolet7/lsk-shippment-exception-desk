@@ -13,6 +13,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.pipeline import agent_activity
 from src.pipeline.checks import reconcile
 from src.pipeline.evidence import PROCEDURES
 from src.pipeline.risk import priority
@@ -165,12 +166,30 @@ def specialist(domain, checks, snapshot, focus):
     return {"agent": name, "engine": engine, "warning": warning, "facts": [facts[code] for code in order]}
 
 
-def investigate(s, focus):
+def tracked_specialist(activity, domain, checks, snapshot, focus):
+    agent_activity.mark(activity, domain, "Working")
+    try:
+        report = specialist(domain, checks, snapshot, focus)
+    except Exception:
+        agent_activity.mark(activity, domain, "Failed")
+        raise
+    status = "Completed"
+    if report["warning"]:
+        status = "Completed with local fallback"
+    elif not report["facts"]:
+        status = "Completed · no open checks"
+    agent_activity.mark(activity, domain, status)
+    report["status"] = status
+    return report
+
+
+def investigate(s, focus, revision=None):
     with investigation_slot():
         checks = reconcile(s)
         risk = priority(s)
         domains = ("freight", "billing") if focus == "freight" else ("billing", "freight")
-        tasks = [WORKERS.submit(specialist, domain, checks, s, focus) for domain in domains]
+        activity = agent_activity.begin(revision or s["source_version"], domains)
+        tasks = [WORKERS.submit(tracked_specialist, activity, domain, checks, s, focus) for domain in domains]
         try:
             reports = [task.result() for task in tasks]
         finally:

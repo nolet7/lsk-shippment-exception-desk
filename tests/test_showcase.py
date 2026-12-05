@@ -137,6 +137,8 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
             requests = [asyncio.create_task(self.client.post(action)) for _ in range(4)]
             try:
                 self.assertTrue(await asyncio.to_thread(full.wait, 8))
+                status = await self.client.get("/case/S-1042/agents")
+                self.assertEqual([row["state"] for row in status.json()["agents"]], ["Working", "Working"])
                 busy = await self.client.post(action)
                 self.assertEqual(busy.status_code, 429)
                 self.assertEqual(busy.headers["retry-after"], "2")
@@ -172,3 +174,27 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(freight["warning"])
         self.assertIn("OpenRouter", freight["engine"])
         self.assertEqual((run["checks"]["billing"], run["checks"]["carrier_invoice"]), ("hold", "hold"))
+
+    async def test_agent_labels_follow_current_revision(self):
+        import html
+        import re
+
+        case = "S-1043"
+        url = "/case/" + case
+        queue = (await self.client.get("/")).text
+        self.assertIn("Assigned agents", queue)
+        page = (await self.client.get(url)).text
+        self.assertIn("Billing agent", page)
+        self.assertIn("Freight agent", page)
+        action = html.unescape(re.search(r'formaction="([^"]+focus=freight)"', page)[1])
+        self.assertIn("Completed · no open checks", (await self.client.post(action)).text)
+        state = (await self.client.get(url + "/agents")).json()
+        self.assertEqual([row["state"] for row in state["agents"]], ["Completed · no open checks"] * 2)
+        record = store.history("freight", case)[0]["record"]
+        store.save("freight", case, 1, {**record, "freight_usd": "999.00"})
+        refreshed = (await self.client.get(url + "/agents")).json()
+        self.assertNotEqual(refreshed["version"], state["version"])
+        self.assertEqual(refreshed["agents"][1]["state"], "Ready to run")
+        self.assertEqual(refreshed["agents"][1]["detail"], "FREIGHT")
+        self.assertEqual((await self.client.get("/case/OTHER/agents")).status_code, 404)
+        self.assertEqual((await self.client.get(url + "/agents", auth=None)).status_code, 401)

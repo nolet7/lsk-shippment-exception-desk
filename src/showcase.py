@@ -16,6 +16,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from src import investigation
 from src.operations import store, views
+from src.pipeline import agent_activity
 from src.pipeline.checks import reconcile
 from src.pipeline.evidence import PROCEDURES, evidence
 from src.pipeline.risk import priority
@@ -79,6 +80,30 @@ def source_links(case):
         f'<a href="/legacy/{d}/{h(case)}">{h(views.NAMES[d])}</a>' for d in views.NAMES) + '</nav>'
 
 
+def revision(s, packet):
+    return s["source_version"] + f"/finance-{packet.get('accounting', (0,))[0]}" if s else None
+
+
+def agent_rows(checks, version):
+    activity = agent_activity.latest(version)
+    rows = []
+    for domain, (name, codes) in investigation.DOMAINS.items():
+        if checks is None:
+            detail = "Waiting for source records"
+        else:
+            issues = sorted(codes.intersection(checks["exceptions"]))
+            detail = ", ".join(issues) if issues else "No open checks"
+        rows.append({"domain": domain, "name": name, "detail": detail,
+                     "state": activity.get(domain, "Ready to run" if checks is not None else "Waiting")})
+    return rows
+
+
+def agent_list(rows):
+    return "".join(f'<div><strong>{h(row["name"])}</strong> · '
+                   f'<span data-domain="{h(row["domain"])}">{h(row["state"])}</span>'
+                   f' · {h(row["detail"])}</div>' for row in rows)
+
+
 def disposition(value):
     return h(value.replace("_", " ").capitalize())
 
@@ -95,16 +120,16 @@ def queue():
         s = snapshot(case, packet)
         checks = reconcile(s) if s else None
         risk = priority(s)["probability_open_at_cutoff"] if s else None
-        ranked.append((case, risk, checks))
+        ranked.append((case, risk, checks, revision(s, packet)))
     ranked.sort(key=lambda row: (row[1] is None, -(row[1] or 0), row[0]))
     rows = []
-    for case, risk, checks in ranked:
+    for case, risk, checks, version in ranked:
         count = len(checks["exceptions"]) if checks else "Missing sources"
         score = f"{risk:.0%}" if risk is not None else "—"
         rows.append(f'<tr><th><a href="/case/{h(case)}">{h(case)}</a></th><td>{count}</td><td>{score}</td>'
-                    f'<td><a href="/legacy/sales/{h(case)}">Open legacy order</a></td></tr>')
+                    f'<td>{agent_list(agent_rows(checks, version))}</td><td><a href="/legacy/sales/{h(case)}">Open legacy order</a></td></tr>')
     table = ('<div class="wrap"><table><tr><th>Shipment</th><th>Open checks</th><th>Cutoff risk</th>'
-             '<th>Legacy workflow</th></tr>' + ''.join(rows) + '</table></div>')
+             '<th>Assigned agents</th><th>Legacy workflow</th></tr>' + ''.join(rows) + '</table></div>')
     body = ('<h1>Shipment exception desk</h1><p>Review permitted training shipments by estimated risk of remaining '
             'open at cutoff. The ranking model uses synthetic training data.</p>' +
             panel("Review queue", table if rows else "No permitted shipments are available."))
@@ -132,10 +157,12 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
     packet = records(case)[case]
     body = f'<a href="/">← Review queue</a><h1>{h(case)}</h1>{source_links(case)}'
     s = snapshot(case, packet)
+    version = revision(s, packet)
+    check = reconcile(s) if s else None
+    body += panel("Assigned agents", agent_list(agent_rows(check, version)))
     if not s:
         missing = ", ".join(views.NAMES[key] for key in store.SOURCE_REGISTERS if key not in packet)
         return views.SHELL.substitute(title=case, body=body + panel("Awaiting source records", h(missing)))
-    check = reconcile(s)
     journal = packet.get("accounting")
     manual = journal[1] if journal else {}
     comparisons = []
@@ -154,12 +181,11 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
     body += panel("Decision evidence", f'<p>Ticket minus bill of lading: {h(delta) + " kg" if delta is not None else "Missing ticket"}. '
                   f'Carrier invoice minus flat rate: USD {h(check["freight_delta_usd"])}.</p>'
                   f'<p>Source revisions: {h(s["source_version"])}. Accounting revision: {journal[0] if journal else "—"}.</p>')
-    version = s["source_version"] + f"/finance-{journal[0] if journal else 0}"
     action = "/case/" + case + "/investigate?" + urlencode({"version": version, "token": run_token(version)})
     buttons = "".join(f'<button type="submit" formaction="{h(action + "&focus=" + key)}">{title}</button> '
                       for key, title in investigation.FOCUS.items())
     body += panel("AI investigation", '<p>Choose a review focus to build a cited handoff for Finance.</p>'
-                  f'<form method="post" action="{h(action)}">{buttons}</form>')
+                  f'<form id="agent-run" data-status="/case/{h(case)}/agents" method="post" action="{h(action)}">{buttons}</form><p id="run-message" role="status"></p><script src="/assets/agent-status.js" defer></script>')
     form = (f'<form method="get"><label>Question about an open exception<input name="q" maxlength="400" '
             f'value="{h(q)}" required></label><button>Find supporting procedure</button></form>')
     if q:
@@ -179,7 +205,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     packet = records(case)[case]
     s = snapshot(case, packet)
     journal = packet.get("accounting")
-    current = s["source_version"] + f"/finance-{journal[0] if journal else 0}" if s else None
+    current = revision(s, packet)
     back = f'<a href="/case/{h(case)}">Return to current shipment</a>'
     def stale_response():
         return HTMLResponse(views.SHELL.substitute(title=case, body=back + panel("Source records changed",
@@ -187,7 +213,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     if current != version:
         return stale_response()
     try:
-        run = investigation.investigate(s, focus)
+        run = investigation.investigate(s, focus, current)
     except investigation.CapacityExceeded as exc:
         raise HTTPException(429, "Investigations are busy. Retry shortly.", headers={"Retry-After": "2"}) from exc
     if records(case)[case] != packet:
@@ -198,7 +224,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
         body += panel("Model review required", h(run["warning"]))
     for report in run["agents"]:
         actions = ", ".join(fact["tool"] for fact in report["facts"]) or "No open checks"
-        body += panel(report["agent"], f'<p>{h(report["engine"])} · {h(actions)}</p>')
+        body += panel(report["agent"], f'<p><strong>{h(report["status"])}</strong> · {h(report["engine"])} · {h(actions)}</p>')
     score = run["risk"]["probability_open_at_cutoff"]
     body += panel("Triage", f'<p>Estimated cutoff risk: {score:.0%} (synthetic model). '
                   f'{s["hours_to_cutoff"]} hours to cutoff. Focus: {investigation.FOCUS[focus]}.</p>')
@@ -215,3 +241,16 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
                   '<th>Proposed for review</th></tr>' + decisions + '</table>'
                   f'<p>Finance records its decision in Financial Operations. Snapshot: {h(version)}.</p>')
     return views.SHELL.substitute(title="Investigation handoff", body=body)
+
+
+@app.get("/case/{case}/agents")
+def current_agents(case: str):
+    packet = records(case)[case]
+    s = snapshot(case, packet)
+    version = revision(s, packet)
+    return {"version": version, "agents": agent_rows(reconcile(s) if s else None, version)}
+
+
+@app.get("/assets/agent-status.js")
+def agent_script():
+    return FileResponse(Path(__file__).with_name("agent-status.js"), media_type="text/javascript")
