@@ -25,8 +25,13 @@ activate() {
 }
 activate "$release"
 source /etc/lsk-poc.env
-if ! curl --netrc-file <(printf 'machine 127.0.0.1 login viewer password %s\n' "$REVIEW_PASSWORD") \
+# curl may reopen its netrc on retry; process substitution supplies a one-shot pipe.
+netrc=$(mktemp)
+trap 'rm -f "$netrc"' EXIT
+printf 'machine 127.0.0.1 login viewer password %s\n' "$REVIEW_PASSWORD" > "$netrc"
+if ! curl --noproxy '*' --netrc-file "$netrc" --connect-timeout 3 --max-time 30 \
     --retry 15 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8110/ >/dev/null; then
+  echo "PoC readiness failed. Inspect: sudo journalctl -u lsk-poc -n 60 --no-pager" >&2
   if [[ -n "$previous" ]]; then activate "$previous"; else systemctl stop lsk-poc; fi
   exit 1
 fi
