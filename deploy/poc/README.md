@@ -8,6 +8,7 @@ From the existing repository in Git Bash:
 
     git fetch origin refs/heads/poc:refs/remotes/origin/poc
     git switch poc
+    git pull --ff-only origin poc
     export PROJECT_ID=ai-platform-lab-509800
     export ZONE=us-central1-a
     bash deploy/poc/deploy.sh

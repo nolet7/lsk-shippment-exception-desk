@@ -36,6 +36,10 @@ The middle column identifies a runnable path or supplied learning artifact. The 
 | 12 · Consulting and delivery | Discovery, scoping, shadow pilot, adoption and ROI exercises in the assessment and runbook | Collect baselines and TCO, agree MVP and production gates, present a renewal decision with observed adoption. |
 | 13 · Demo and storytelling | Seeded case, correction, separate Finance outcomes, failure path and six-minute demo guide | Submit group service presentations, then solo code, presentation and video for a distinct freight-accrual problem and independent evaluation. |
 
+## Verify the seven business decisions
+
+From the repository root, run `python -m unittest discover -s tests -p test_capstone_acceptance.py -v` after installing the root requirements. This uses a temporary ledger, loads the seven demo scenarios through the store, reads them through the PoC viewer’s snapshot path, and compares the resulting investigation to the Finance answer key. It also checks that investigation leaves the journal unchanged.
+
 ## Practical AI experiment
 
 From the repository root in a separate Python environment:
