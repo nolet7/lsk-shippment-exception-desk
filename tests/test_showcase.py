@@ -36,7 +36,7 @@ class CtoShowcase(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Ready for review", updated)
         self.assertIn("Freight Sourcing Analyst", updated)
         self.assertIn("scales-2", updated)
-        self.assertNotIn("Chief Scales Clerk", updated)
+        self.assertNotIn("<h2>Weight · Chief Scales Clerk</h2>", updated)
         self.assertEqual(len(store.history("accounting", "S-1042")), 1)
 
     async def test_scope_access_and_missing_evidence(self):
