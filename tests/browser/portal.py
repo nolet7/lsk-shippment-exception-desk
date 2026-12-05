@@ -1,10 +1,12 @@
 import os
-import tempfile
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
-from playwright.sync_api import sync_playwright, expect
+
+from playwright.sync_api import expect, sync_playwright
+
 with tempfile.TemporaryDirectory() as d:
     proc = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'src.operations.web:app', '--port', '18602', '--log-level', 'error'], env={**os.environ, 'DB_PATH': d + '/ui.db', 'OPERATIONS_PASSWORD': 'test'})
     try:

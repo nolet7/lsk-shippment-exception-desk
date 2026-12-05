@@ -1,9 +1,10 @@
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
-import re
-from urllib.parse import parse_qs, urlencode
 from pathlib import Path
+from typing import Annotated
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -15,7 +16,7 @@ from src.operations import store, views
 login = HTTPBasic()
 
 
-def operator(credentials: HTTPBasicCredentials = Depends(login)):
+def operator(credentials: Annotated[HTTPBasicCredentials, Depends(login)]):
     password = os.getenv("OPERATIONS_PASSWORD", "")
     if not password or credentials.username != "operator" or not secrets.compare_digest(credentials.password, password):
         raise HTTPException(401, "Operator credentials required", headers={"WWW-Authenticate": "Basic"})
@@ -42,6 +43,9 @@ def register_name(department: str):
     return department
 
 
+Department = Annotated[str, Depends(register_name)]
+
+
 @app.get("/", response_class=HTMLResponse, dependencies=ui_auth)
 def home():
     return views.home()
@@ -53,7 +57,7 @@ def stylesheet():
 
 
 @app.get("/apps/{department}", response_class=HTMLResponse, dependencies=ui_auth)
-def workspace(department=Depends(register_name), case: str = "", saved: int | None = None):
+def workspace(department: Department, case: str = "", saved: int | None = None):
     if not case:
         cases = views.work_queue(department)
         case = "S-1042" if "S-1042" in cases or not cases else cases[0]
@@ -65,7 +69,7 @@ def workspace(department=Depends(register_name), case: str = "", saved: int | No
 
 
 @app.post("/apps/{department}/{case_id}", response_class=HTMLResponse, dependencies=ui_auth)
-async def save_form(request: Request, case_id: str, department=Depends(register_name)):
+async def save_form(request: Request, case_id: str, department: Department):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", case_id):
         raise HTTPException(422, "Invalid shipment ID")
     body = parse_qs((await request.body()).decode(), keep_blank_values=True)
@@ -95,17 +99,17 @@ async def save_form(request: Request, case_id: str, department=Depends(register_
 
 
 @app.get("/api/registers/{department}", dependencies=ui_auth)
-def index(department=Depends(register_name)):
+def index(department: Department):
     return {"shipments": store.cases(department), "schema": store.REGISTERS[department].model_json_schema()}
 
 
 @app.get("/api/registers/{department}/{case_id}", dependencies=ui_auth)
-def read(case_id: str, department=Depends(register_name)):
+def read(case_id: str, department: Department):
     return store.history(department, case_id)
 
 
 @app.put("/api/registers/{department}/{case_id}", dependencies=ui_auth)
-def write(case_id: str, edit: Edit, department=Depends(register_name)):
+def write(case_id: str, edit: Edit, department: Department):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", case_id):
         raise HTTPException(422, "Invalid shipment ID")
     try:

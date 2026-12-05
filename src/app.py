@@ -2,12 +2,11 @@
 import json
 import os
 import secrets
-import httpx
-from src.operations import store
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
+import httpx
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -15,6 +14,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+from src.operations import store
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 PROCEDURES = json.loads((DATA / "procedures.json").read_text())

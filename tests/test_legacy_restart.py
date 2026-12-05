@@ -1,10 +1,10 @@
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from uuid import uuid4
 
 from deploy.gcloud.smoke import LegacyClient, check

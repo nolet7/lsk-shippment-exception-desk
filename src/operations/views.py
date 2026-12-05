@@ -11,7 +11,11 @@ from urllib.parse import urlencode
 from src.operations import store
 
 SHELL = Template((Path(__file__).parent / "register.html").read_text())
-NAMES = dict(sales="Sales", dispatch="Dispatch", scales="Weighbridge", freight="Freight", accounting="Accounting")
+NAMES = {'sales': 'Sales',
+ 'dispatch': 'Dispatch',
+ 'scales': 'Weighbridge',
+ 'freight': 'Freight',
+ 'accounting': 'Accounting'}
 PRODUCTS = {
     "sales": "LSK Order Management",
     "dispatch": "LSK Dispatch Management",
@@ -48,14 +52,30 @@ def summary(dept, record):
     return f'<dl class="metrics" aria-label="Saved shipment values">{tiles}</dl>'
 
 
-TASKS = dict(sales="Orders and contract prices", dispatch="Bills of lading", scales="Gross and tare weights",
-             freight="Carrier rates and invoices", accounting="Billing and payable reviews")
-LABELS = dict(order="Purchase order", product="Product", ordered_kg="Ordered weight (kg)",
-              po_usd_per_t="Order price (USD / metric tonne)", contract_usd_per_t="Contract price (USD / metric tonne)",
-              hours_to_cutoff="Hours to cutoff", bol="Bill of lading", bol_kg="Declared weight (kg)", ticket="Scale ticket",
-              gross_kg="Gross weight (kg)", tare_kg="Tare weight (kg)", ticket_age_h="Ticket age (hours)",
-              rate_card="Rate card", rate_usd="Agreed freight (USD)", invoice="Carrier invoice",
-              freight_usd="Billed freight (USD)", billing="Customer billing", payable="Carrier payable", note="Review note")
+TASKS = {'sales': 'Orders and contract prices',
+ 'dispatch': 'Bills of lading',
+ 'scales': 'Gross and tare weights',
+ 'freight': 'Carrier rates and invoices',
+ 'accounting': 'Billing and payable reviews'}
+LABELS = {'order': 'Purchase order',
+ 'product': 'Product',
+ 'ordered_kg': 'Ordered weight (kg)',
+ 'po_usd_per_t': 'Order price (USD / metric tonne)',
+ 'contract_usd_per_t': 'Contract price (USD / metric tonne)',
+ 'hours_to_cutoff': 'Hours to cutoff',
+ 'bol': 'Bill of lading',
+ 'bol_kg': 'Declared weight (kg)',
+ 'ticket': 'Scale ticket',
+ 'gross_kg': 'Gross weight (kg)',
+ 'tare_kg': 'Tare weight (kg)',
+ 'ticket_age_h': 'Ticket age (hours)',
+ 'rate_card': 'Rate card',
+ 'rate_usd': 'Agreed freight (USD)',
+ 'invoice': 'Carrier invoice',
+ 'freight_usd': 'Billed freight (USD)',
+ 'billing': 'Customer billing',
+ 'payable': 'Carrier payable',
+ 'note': 'Review note'}
 
 
 def h(value):
