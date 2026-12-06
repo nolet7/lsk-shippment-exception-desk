@@ -2,6 +2,10 @@
 
 A bulk sugar distributor needs two answers before cutoff. Can Finance bill the customer for the shipped quantity? Can it release the carrier invoice at the contracted rate? The CTO asked for a single-site, flat-rate-lane proof of concept that shows the evidence, the responsible person and a separate recommendation for each decision.
 
+## Google Cloud pilot
+
+This pilot release pairs the five existing Operations apps with a read-only FDE desk in an isolated Google Cloud environment. Start with the [pilot deployment and acceptance runbook](deploy/pilot/README.md). Its staged walkthrough follows the UnderCover example's progression from baseline operation to assisted review, human handoff and deployment verification.
+
 ## Live AI workflow
 
 On the authenticated viewer (port 8110), open **Knowledge base** to inspect the eight versioned policy passages and **Agent observability** to inspect operational results. Run an investigation from the queue to populate the dashboard. On a shipment, use **Ask an agent** to select a review role and ask about billing, freight, weight, pricing, or cutoff risk. The conversation stays on the case page. Try **What evidence supports that?** after a shipment question. With a tool-capable OpenRouter model configured, the model requests read-only tools, receives the results, and orders the evidence for its answer. The reply shows the executed tool names and call IDs, the served model, and the final provider response ID. If the tool loop fails, the reply identifies the local fallback. Use only approved demo data because the interactive question and scoped results are sent to OpenRouter. The shared viewer role selector focuses answers for the demo. It does not grant identity-based access or authority to modify source records. [Staff engineering review and acceptance walkthrough](docs/architecture/agent-review.md).
