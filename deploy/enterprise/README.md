@@ -41,3 +41,28 @@ flowchart TD
 - Run a staged concurrent review replay. Confirm shared quotas across pods, check database connections, p95 latency, fallback rate, quota saturation and provider spend. Rehearse database restoration and application rollback. Archive audit records and expire quota buckets under the organization's retention schedule before launch.
 
 This branch is a staging release. Source ingestion uses an explicit export job, named users in a database ACL and direct Vertex Gemini inference. A managed Agent Engine runtime, automatic source CDC, formal SSO group sync and live organization-scale capacity validation remain separate rollout work.
+
+## Bootstrap a clean staging project
+
+Run the following in Google Cloud Shell with the approved project selected. This creates a **billable** GKE Autopilot cluster and zonal Cloud SQL staging instance, a Docker repository, the workload identity bindings and the database roles/schema. It keeps the SQL bootstrap credentials in a namespace-scoped Kubernetes Secret. The bootstrap needs a project administrator or equivalent delegated permissions. A zonal database is the staging default. Regional HA, backup/restore validation and capacity sizing belong in the production change.
+
+```bash
+export PROJECT_ID=ai-platform-lab-509800 REGION=us-central1
+export LSK_SEED_DEMO=1
+bash deploy/enterprise/bootstrap.sh
+```
+
+Use a separate approved project ID if your organization supplies one. The bootstrap prints the deployment settings to export. Set an approved tool-capable `VERTEX_MODEL` in `VERTEX_LOCATION`. For the first rollout, set `IAP_AUDIENCE=pending` and run `bash deploy/enterprise/deploy.sh`. The placeholder fails closed on user traffic. If Cloud Build reports registry permissions, give its build identity Artifact Registry Writer on the new repository using your team's approved build IAM setup.
+
+Configure the company's HTTPS hostname, pre-shared TLS certificate and IAP backend as described above. Then deploy again with the backend's exact signed audience. After your initial IAP sign-in, open `https://YOUR_HOSTNAME/whoami` to get your own stable subject. To assign yourself to just the synthetic cohort from an authorized admin shell:
+
+```bash
+export LSK_SEED_DEMO=1
+read -r -p 'Verified IAP subject: ' DEMO_REVIEWER_SUBJECT
+export DEMO_REVIEWER_SUBJECT
+bash deploy/enterprise/bootstrap.sh
+```
+
+The seeded cohort includes **S-1042**. After sign-in, ask why carrier payable is on hold. Confirm the **$80 variance**, cited policy and live Vertex AI tool receipt. Use a second account without the site assignment to confirm it cannot load that case. The pilot app and Operations apps are separate from this rollout.
+
+For failed database migration, find the `lsk-db-init-*` Job and inspect the `migrate` container logs. The startup job uses GKE native sidecars for the database proxy, so use a current Autopilot release supporting restartable init containers. Keep the bootstrap Secret until credentials are rotated or released to the approved enterprise secret workflow.

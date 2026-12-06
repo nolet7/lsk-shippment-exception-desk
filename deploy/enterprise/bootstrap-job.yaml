@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: lsk-db-init-
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 330
+  ttlSecondsAfterFinished: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: shipment-desk
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.18.2
+          restartPolicy: Always
+          args: ["--structured-logs", "--port=5432", "${CLOUD_SQL_INSTANCE}"]
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+      containers:
+        - name: migrate
+          image: postgres:16
+          command: ["sh", "-ec"]
+          args:
+            - |
+              for attempt in $(seq 1 40); do
+                if psql -X -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+                sleep 4
+              done
+              psql -X -v ON_ERROR_STOP=1 -f /bootstrap/roles.sql -f /bootstrap/schema.sql -f /bootstrap/seed.sql
+          env:
+            - {name: PGHOST, value: "127.0.0.1"}
+            - {name: PGDATABASE, value: shipment}
+            - {name: PGUSER, value: postgres}
+            - {name: PGCONNECT_TIMEOUT, value: "3"}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: lsk-bootstrap, key: admin}}
+            - name: LSK_RUNTIME_PASSWORD
+              valueFrom: {secretKeyRef: {name: lsk-bootstrap, key: runtime}}
+            - name: LSK_INGEST_PASSWORD
+              valueFrom: {secretKeyRef: {name: lsk-bootstrap, key: ingest}}
+          volumeMounts: [{name: schema, mountPath: /bootstrap, readOnly: true}]
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+      volumes:
+        - name: schema
+          configMap: {name: lsk-db-schema}

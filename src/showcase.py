@@ -67,6 +67,13 @@ async def protect_viewer_responses(request, call_next):
     return response
 
 
+@app.get("/whoami")
+def enterprise_identity():
+    if not access.enabled():
+        raise HTTPException(404)
+    return {"subject": access.principal.get()}
+
+
 def records(case=None):
     if access.enabled():
         try:

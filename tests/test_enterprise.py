@@ -18,6 +18,8 @@ class EnterpriseAccess(unittest.IsolatedAsyncioTestCase):
                 denied = await client.get("/", auth=("viewer", "test"))
                 self.assertEqual(denied.status_code, 401)
                 records.assert_not_called()
+                who = await client.get("/whoami", headers={"X-Goog-IAP-JWT-Assertion": "named-user"})
+                self.assertEqual(who.json(), {"subject": "named-user"})
                 denied = await client.get("/case/OTHER", headers={"X-Goog-IAP-JWT-Assertion": "named-user"})
                 self.assertEqual(denied.status_code, 404)
                 records.assert_called_with("named-user", "OTHER")
