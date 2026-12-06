@@ -184,3 +184,7 @@ The [data integration lab](docs/curriculum/data.md) adds correction replay, a tr
 The [ML, NLP and retrieval labs](docs/curriculum/evaluation.md) add a held-out cutoff benchmark, model artifact, clustering, backlog simulation, note analysis and vector store comparisons.
 
 The [agent and UI labs](docs/curriculum/agents.md) compare direct, LangChain and LlamaIndex adapters, test scoped memory and prompt variants, and provide a Gradio streamed progress interface.
+
+The [solo freight accrual capstone](capstone/accrual/README.md) contains an independent preview service, labeled month-end fixtures, automated tests, a demo talk track and an assessment rubric.
+
+The [curriculum acceptance matrix](docs/curriculum/acceptance.md) identifies reproducible evidence, stakeholder discovery tasks, and live rollout gates.

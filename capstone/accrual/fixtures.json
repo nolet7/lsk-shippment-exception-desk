@@ -1,0 +1,11 @@
+{
+  "cutoff":"2026-11-30",
+  "records":[
+    {"shipment":"A-1001","revision":1,"observed_on":"2026-11-27","delivered_on":"2026-11-27","bol":"BL-1001","rate_card":"RC-1","agreed_usd":"950.00"},
+    {"shipment":"A-1001","revision":2,"observed_on":"2026-12-02","delivered_on":"2026-11-27","bol":"BL-1001","rate_card":"RC-1","agreed_usd":"950.00","invoice":"FI-101","invoiced_on":"2026-12-02"},
+    {"shipment":"A-1002","revision":1,"observed_on":"2026-11-26","delivered_on":"2026-11-25","bol":"BL-1002","rate_card":"RC-2","agreed_usd":"800.00","invoice":"FI-102","invoiced_on":"2026-11-26"},
+    {"shipment":"A-1003","revision":1,"observed_on":"2026-11-29","delivered_on":"2026-11-29","bol":"BL-1003"},
+    {"shipment":"A-1004","revision":1,"observed_on":"2026-11-28","delivered_on":"2026-12-01","bol":"BL-1004","rate_card":"RC-4","agreed_usd":"825.00"},
+    {"shipment":"A-1005","revision":1,"observed_on":"2026-11-30","delivered_on":"2026-11-29","bol":"BL-1005","rate_card":"RC-5","agreed_usd":"100.05"}
+  ]
+}

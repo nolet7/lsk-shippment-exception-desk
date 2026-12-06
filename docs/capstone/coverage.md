@@ -1,5 +1,7 @@
 # CTO acceptance and curriculum coverage
 
+For the current completion work and verification gates, use the [curriculum acceptance matrix](../curriculum/acceptance.md). The table below records the earlier baseline.
+
 **Decision requested.** Authorize a shadow trial on one flat-rate lane if reviewers can reproduce both decisions from current evidence, identify the correction owner and complete reviews faster without an increase in erroneous clearances. The PoC proposes actions. Finance signs off in the legacy journal. No savings or production readiness claim follows from synthetic load volume alone.
 
 ## Role and task ownership

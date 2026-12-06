@@ -1,0 +1,1 @@
+"""Independent freight accrual capstone."""

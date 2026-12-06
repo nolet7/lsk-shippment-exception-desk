@@ -1,0 +1,7 @@
+case,reviewer,mode,active_seconds,false_clearance
+S-1042,demo-a,manual,420,0
+S-1042,demo-a,assisted,190,0
+S-1043,demo-b,manual,240,0
+S-1043,demo-b,assisted,170,0
+S-1044,demo-c,manual,380,1
+S-1044,demo-c,assisted,235,0
