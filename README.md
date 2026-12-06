@@ -176,3 +176,7 @@ Paths below are relative to this branch. Use the branch runbook above for deploy
 | [`tests/test_pilot_snapshot.py`](tests/test_pilot_snapshot.py) | Checks that the pilot can use published snapshot bytes in read-only mode. |
 | [`tests/test_enterprise.py`](tests/test_enterprise.py) | Exercises enterprise identity and site access, quota responses and Gemini tool-call translation. |
 | [`tests/enterprise_postgres.py`](tests/enterprise_postgres.py) | Exercises the real PostgreSQL schema, scoped reads, revision imports, shared quotas and audit access. |
+
+## Curriculum completion branches
+
+The [data integration lab](docs/curriculum/data.md) adds correction replay, a transactional inbox and outbox, quarantine, and optional Pub/Sub and Firestore integration.

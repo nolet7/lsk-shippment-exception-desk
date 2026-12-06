@@ -1,0 +1,3 @@
+{"event_id":"scale-1042-v2","shipment":"S-1042","expected_revision":1,"record":{"ticket":"WT-91","gross_kg":35000,"tare_kg":15000,"ticket_age_h":0}}
+{"event_id":"scale-1042-v2","shipment":"S-1042","expected_revision":1,"record":{"ticket":"WT-91","gross_kg":35000,"tare_kg":15000,"ticket_age_h":0}}
+{"event_id":"scale-invalid","shipment":"S-1042","expected_revision":4,"record":{"ticket":"WT-91","gross_kg":35100,"tare_kg":15000,"ticket_age_h":0}}
