@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shipment-desk
+  annotations:
+    iam.gke.io/gcp-service-account: "${ENTERPRISE_RUNTIME_SA}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipment-desk
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: shipment-desk
+  template:
+    metadata:
+      labels:
+        app: shipment-desk
+    spec:
+      serviceAccountName: shipment-desk
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: desk
+          image: ${ENTERPRISE_IMAGE}
+          ports:
+            - containerPort: 8080
+          env:
+            - {name: LSK_ENTERPRISE, value: "1"}
+            - {name: LSK_AI_PROVIDER, value: vertex_native}
+            - {name: GOOGLE_CLOUD_PROJECT, value: "${PROJECT_ID}"}
+            - {name: VERTEX_LOCATION, value: "${VERTEX_LOCATION}"}
+            - {name: VERTEX_MODEL, value: "${VERTEX_MODEL}"}
+            - {name: LSK_IAP_AUDIENCE, value: "${IAP_AUDIENCE}"}
+            - name: REVIEW_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: lsk-runtime, key: signing}
+            - name: LSK_DATABASE_DSN
+              valueFrom:
+                secretKeyRef: {name: lsk-runtime, key: dsn}
+          args: ["python", "-m", "uvicorn", "src.showcase:app", "--host", "0.0.0.0", "--port", "8080", "--limit-concurrency", "16"]
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+          resources:
+            requests: {cpu: 500m, memory: 768Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: ["ALL"]}
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.18.2
+          args: ["--structured-logs", "--port=5432", "${CLOUD_SQL_INSTANCE}"]
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities: {drop: ["ALL"]}
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: shipment-iap
+spec:
+  iap:
+    enabled: true
+  healthCheck:
+    type: HTTP
+    requestPath: /healthz
+    port: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipment-desk
+  annotations:
+    cloud.google.com/neg: '{"ingress":true}'
+    cloud.google.com/backend-config: '{"default":"shipment-iap"}'
+spec:
+  selector:
+    app: shipment-desk
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shipment-desk
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: shipment-desk}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

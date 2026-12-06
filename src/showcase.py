@@ -12,12 +12,14 @@ from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from starlette.concurrency import run_in_threadpool
 
 from src.agents import ask
 from src.agents import coordinator as investigation
 from src.agents.specialists import DOMAINS, FOCUS
+from src.enterprise import access, database
 from src.ml.cutoff_risk import priority
 from src.observability import agent_activity, telemetry
 from src.operations import pilot_snapshot, store, views
@@ -30,6 +32,8 @@ h = views.h
 
 
 def reviewer(credentials: Annotated[HTTPBasicCredentials | None, Depends(login)]):
+    if access.enabled() and access.principal.get():
+        return
     password = os.environ.get("REVIEW_PASSWORD", "")
     if os.getenv("LSK_PILOT_SNAPSHOT") and os.getenv("K_SERVICE") == "lsk-pilot-desk" and password:
         return
@@ -43,7 +47,19 @@ app = FastAPI(title="LSK Shipment Review", dependencies=[Depends(reviewer)], doc
 
 @app.middleware("http")
 async def protect_viewer_responses(request, call_next):
-    response = await call_next(request)
+    if access.enabled() and request.url.path == "/healthz":
+        return JSONResponse({"status": "ok"})
+    if access.enabled():
+        subject = await run_in_threadpool(access.verify, request.headers.get("X-Goog-IAP-JWT-Assertion"))
+        if not subject:
+            return JSONResponse({"detail": "Verified IAP identity required"}, status_code=401)
+        token = access.principal.set(subject)
+        try:
+            response = await call_next(request)
+        finally:
+            access.principal.reset(token)
+    else:
+        response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -52,6 +68,14 @@ async def protect_viewer_responses(request, call_next):
 
 
 def records(case=None):
+    if access.enabled():
+        try:
+            scoped = database.records(access.principal.get(), case)
+        except database.StoreUnavailable as exc:
+            raise HTTPException(503, "Shipment read model unavailable") from exc
+        if case and case not in scoped:
+            raise HTTPException(404, "Shipment unavailable")
+        return scoped
     allowed = {key.strip() for key in os.getenv("SHOWCASE_CASES", DEFAULT_CASES).split(",") if key.strip()}
     if case is not None and case not in allowed:
         raise HTTPException(404, "Shipment unavailable")
@@ -212,8 +236,18 @@ def compare(case: str, q: Annotated[str, Query(max_length=400)] = ""):
     body += question_panel(case, version)
     return views.SHELL.substitute(title=case, body=body + panel("Procedure lookup", form))
 
+def reserve_review():
+    if access.enabled():
+        try:
+            database.reserve(access.principal.get())
+        except database.QuotaExceeded as exc:
+            raise HTTPException(429, "Shared review quota reached", headers={"Retry-After": "60"}) from exc
+        except database.StoreUnavailable as exc:
+            raise HTTPException(503, "Review quota unavailable") from exc
+
+
 def run_token(version):
-    return hmac.new(os.environ["REVIEW_PASSWORD"].encode(), version.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(os.environ["REVIEW_PASSWORD"].encode(), (f"{access.principal.get()}:{version}" if access.enabled() else version).encode(), hashlib.sha256).hexdigest()
 
 
 @app.post("/case/{case}/investigate", response_class=HTMLResponse)
@@ -232,6 +266,7 @@ def investigate_case(case: str, version: str, token: str, focus: str = "finance"
     if current != version:
         return stale_response()
     try:
+        reserve_review()
         run = investigation.investigate(s, focus, current)
     except investigation.CapacityExceeded as exc:
         telemetry.record(case, "capacity denied")
@@ -296,8 +331,8 @@ def knowledge():
 def observability():
     allowed = {key.strip() for key in os.getenv("SHOWCASE_CASES", DEFAULT_CASES).split(",") if key.strip()}
     try:
-        events = telemetry.recent(allowed)
-    except sqlite3.Error as exc:
+        events = database.recent(access.principal.get()) if access.enabled() else telemetry.recent(allowed)
+    except (sqlite3.Error, database.StoreUnavailable) as exc:
         raise HTTPException(503, "Telemetry store unavailable") from exc
     chats = [event for event in events if event["outcome"].startswith("chat: ")]
     events = [event for event in events if not event["outcome"].startswith("chat: ")]
@@ -391,6 +426,7 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
     if revision(s, packet) != version:
         raise HTTPException(409, "Shipment records changed. Reopen the case and ask again.")
     try:
+        reserve_review()
         result = ask.answer(s, role, question.strip(), packet.get("accounting", (0, {}))[1], context)
     except investigation.CapacityExceeded as exc:
         raise HTTPException(429, "Agents are busy. Try again shortly.", headers={"Retry-After": "2"}) from exc
@@ -407,7 +443,8 @@ def ask_agent(case: str, version: Annotated[str, Form(max_length=500)], token: A
         receipt = result["receipt"]
         trace = "".join(f'<li><code>{h(call["name"])}</code> · {h(call["call_id"])}</li>'
                         for call in result["trace"])
-        body += panel("Live OpenRouter agent · tools executed",
+        provider = "Vertex AI" if result["provider"] == "vertex_native" else "OpenRouter"
+        body += panel(f"Live {provider} agent · tools executed",
                       f'<p>Requested model: {h(result["configured_model"])} · '
                       f'Served model: {h(receipt["served_model"] or "Unavailable")}</p>'
                       f'<p>Final provider response ID: <code>{h(receipt["request_id"] or "Unavailable")}</code></p>'

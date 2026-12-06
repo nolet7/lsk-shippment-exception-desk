@@ -43,7 +43,10 @@ def answer(s, role, question, journal, context=""):
         return {"message": "Ask about a supported topic for this role: " + ", ".join(sorted(allowed)) + ".",
                 "facts": [], "lines": [], "reports": []}
     with investigation_slot():
-        if os.getenv("LSK_AI_PROVIDER") == "openrouter":
+        provider = os.getenv("LSK_AI_PROVIDER")
+        if provider == "vertex_native":
+            return live_review(s, topics, journal, question, os.environ["VERTEX_MODEL"], provider)
+        if provider == "openrouter":
             model = os.getenv("OPENROUTER_MODEL", "")
             if os.getenv("OPENROUTER_API_KEY") and re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+", model):
                 return live_review(s, topics, journal, question, model)
@@ -52,7 +55,7 @@ def answer(s, role, question, journal, context=""):
         return result
 
 
-def live_review(s, topics, journal, question, model):
+def live_review(s, topics, journal, question, model, provider="openrouter"):
     names = {f"read_{topic}_evidence": topic for topic in sorted(topics)}
     capabilities = {name: f"Read {topic} findings, source references and approved policies for this shipment."
                     for name, topic in names.items()}
@@ -69,7 +72,7 @@ def live_review(s, topics, journal, question, model):
 
     trace = []
     try:
-        results, receipt = tool_chat.run(model, question, capabilities, execute, trace)
+        results, receipt = tool_chat.run(model, question, capabilities, execute, trace, provider)
     except ReviewRequired as exc:
         result = review(s, topics, journal, question)
         result["model_note"] = str(exc) + " Showing local evidence."
@@ -77,7 +80,7 @@ def live_review(s, topics, journal, question, model):
         return result
     return {"lines": [line for result in results for line in result["lines"]],
             "reports": [report for result in results for report in result["reports"]],
-            "trace": trace, "receipt": receipt, "configured_model": model, "message": "", "outcome": "live tools"}
+            "trace": trace, "receipt": receipt, "provider": provider, "configured_model": model, "message": "", "outcome": "live tools"}
 
 
 def review(s, topics, journal, question):

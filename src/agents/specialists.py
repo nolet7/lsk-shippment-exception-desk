@@ -52,7 +52,7 @@ def specialist(domain, checks, snapshot, focus, question="", *, allow_model=True
     evidence_ids = [ref for fact in facts.values() for ref in fact["records"]]
     safe_ids = all(isinstance(ref, str) and re.fullmatch(r"[A-Za-z0-9._:/-]{1,120}", ref) for ref in evidence_ids)
     provider = os.getenv("LSK_AI_PROVIDER", "vertex").lower()
-    prefix = provider.upper()
+    prefix = "VERTEX" if provider == "vertex_native" else provider.upper()
     model = os.getenv(prefix + "_MODEL", "").strip()
     key = os.getenv(prefix + "_API_KEY")
     pattern = r"[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+" if provider == "openrouter" else r"[A-Za-z0-9._-]+"
@@ -60,7 +60,7 @@ def specialist(domain, checks, snapshot, focus, question="", *, allow_model=True
         warning = "Missing approved policy evidence. Manual review required."
     elif not safe_ids:
         warning = "Record identifier failed outbound validation. Local review required."
-    elif allow_model and facts and provider in {"vertex", "openrouter"} and key and re.fullmatch(pattern, model):
+    elif allow_model and facts and provider in {"vertex", "vertex_native", "openrouter"} and (key or provider == "vertex_native") and re.fullmatch(pattern, model):
         packet = json.dumps({"agent": name, "focus": FOCUS[focus], "source_version": checks["source_version"],
                              "findings": facts, "triage": snapshot["_triage"], "cutoff_hours": snapshot["hours_to_cutoff"],
                              "tools": {code: TOOLS[code] for code in facts}}, sort_keys=True)

@@ -6,6 +6,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from src.enterprise import access
+from src.enterprise import database as enterprise_database
+
 
 def database():
     legacy = Path(os.getenv("DB_PATH", "lsk-operations.db"))
@@ -46,6 +49,12 @@ def record_chat(case, role, revision, elapsed_ms, result):
 
 
 def write_event(case, outcome, reports):
+    if access.enabled():
+        try:
+            enterprise_database.write_event(access.principal.get(), case, outcome, reports)
+        except enterprise_database.StoreUnavailable:
+            logging.getLogger("uvicorn.error").exception("Enterprise review audit unavailable")
+        return
     if os.getenv("LSK_PILOT_SNAPSHOT"):
         # Cloud Run collects stdout. Keep the UI cache disposable and the operational record in Cloud Logging.
         print(json.dumps({"event": "pilot_review", "shipment": case, "outcome": outcome, "reports": reports}), flush=True)

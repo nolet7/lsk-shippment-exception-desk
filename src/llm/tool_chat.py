@@ -5,6 +5,7 @@ import os
 import httpx
 
 from src.guardrails.plan import ReviewRequired
+from src.llm import vertex_runtime
 from src.llm.planner import CALL_SLOTS
 
 MAX_TOOLS = 5
@@ -20,7 +21,7 @@ def step(model, messages, tools, choice):
     return response.json()
 
 
-def run(model, question, capabilities, execute, trace):
+def run(model, question, capabilities, execute, trace, provider="openrouter"):
     if not CALL_SLOTS.acquire(blocking=False):
         raise ReviewRequired("The model is busy. Use the local evidence below.")
     try:
@@ -37,7 +38,8 @@ def run(model, question, capabilities, execute, trace):
         reports = {}
         for round_number in range(3):
             choice = "none" if set(reports) == set(capabilities) or round_number == 2 else "required"
-            envelope = step(model, messages, tools, choice)
+            invoke = vertex_runtime.step if provider == "vertex_native" else step
+            envelope = invoke(model, messages, tools, choice)
             result = envelope["choices"][0]
             message = result["message"]
             calls = message.get("tool_calls") or []

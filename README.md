@@ -49,3 +49,7 @@ The GCP viewer runs a **multi-agent investigation**. A coordinator dispatches bi
 | `deploy/gcloud/`, `deploy/poc/` | Legacy and viewer release, verification and access |
 | `tests/`, `tests/browser/` | Workflow, API, persistence and browser regression checks |
 | `docs/architecture/`, `docs/capstone/`, `delivery/` | Design, evidence, ownership and assessment |
+
+## Enterprise staging
+
+For managed Gemini inference, named access, a multi-site Postgres read model and GKE deployment, see the [enterprise runbook](deploy/enterprise/README.md).

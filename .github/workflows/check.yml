@@ -21,3 +21,26 @@ jobs:
       - run: pip install -r deploy/gcloud/requirements.txt playwright
       - run: python -m playwright install --with-deps chromium
       - run: python tests/browser/portal.py
+  postgres:
+    if: github.ref == 'refs/heads/enterprise' || github.base_ref == 'enterprise'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r deploy/enterprise/requirements.txt
+      - run: PYTHONPATH=. python tests/enterprise_postgres.py
+        env:
+          LSK_DATABASE_DSN: postgresql://postgres:ci-test-only@127.0.0.1:5432/postgres

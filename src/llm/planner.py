@@ -8,6 +8,7 @@ from urllib.parse import quote
 import httpx
 
 from src.guardrails.plan import Plan, ReviewRequired, verified
+from src.llm import vertex_runtime
 
 CALL_SLOTS = BoundedSemaphore(2)
 
@@ -58,7 +59,20 @@ def live_plan(provider, model, packet):
     if not CALL_SLOTS.acquire(blocking=False):
         raise ReviewRequired("The model is busy. Retry or use the cited handoff below.")
     try:
-        text, receipt = openrouter_text(model, packet) if provider == "openrouter" else vertex_text(model, packet)
+        if provider == "vertex_native":
+            result = vertex_runtime.generate(model, {
+                "systemInstruction": {"parts": [{"text": SYSTEM}]},
+                "contents": [{"role": "user", "parts": [{"text": packet}]}],
+                "generationConfig": {"temperature": 0, "maxOutputTokens": 1024,
+                                     "responseMimeType": "application/json"},
+            })
+            candidate = result["candidates"][0]
+            if candidate.get("finishReason") != "STOP":
+                raise ReviewRequired("Vertex AI planning response was incomplete.")
+            text = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
+            receipt = {"request_id": result.get("responseId"), "served_model": result.get("modelVersion")}
+        else:
+            text, receipt = openrouter_text(model, packet) if provider == "openrouter" else vertex_text(model, packet)
         plan = Plan.model_validate_json(text)
         return verified(plan, json.loads(packet)["findings"]), receipt
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
