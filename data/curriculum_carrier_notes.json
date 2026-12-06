@@ -1,0 +1,5 @@
+[
+  {"text":"Invoice FI-92 lists an accessorial charge of 80 USD. The carrier provided no signed authorization.","label":"accessorial","invoice":"FI-92","amount":"80","reference":"Carrier charged 80 USD on invoice FI-92 without signed authorization."},
+  {"text":"Invoice FI-96 duplicates a previous flat rate charge of 800 USD for the same shipment.","label":"duplicate","invoice":"FI-96","amount":"800","reference":"Invoice FI-96 repeats a flat rate charge of 800 USD."},
+  {"text":"Invoice FI-97 applies the wrong flat rate of 950 USD for this lane. Check the current contract.","label":"rate mismatch","invoice":"FI-97","amount":"950","reference":"Invoice FI-97 uses a flat rate of 950 USD that conflicts with the lane contract."}
+]

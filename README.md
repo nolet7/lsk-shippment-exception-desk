@@ -180,3 +180,5 @@ Paths below are relative to this branch. Use the branch runbook above for deploy
 ## Curriculum completion branches
 
 The [data integration lab](docs/curriculum/data.md) adds correction replay, a transactional inbox and outbox, quarantine, and optional Pub/Sub and Firestore integration.
+
+The [ML, NLP and retrieval labs](docs/curriculum/evaluation.md) add a held-out cutoff benchmark, model artifact, clustering, backlog simulation, note analysis and vector store comparisons.

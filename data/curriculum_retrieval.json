@@ -1,0 +1,10 @@
+[
+  {"domain":"freight","query":"carrier invoice lane rate dispute","expected":"FREIGHT"},
+  {"domain":"freight","query":"accessorial supporting evidence","expected":"FREIGHT"},
+  {"domain":"freight","query":"haulier charged above tariff","expected":"FREIGHT"},
+  {"domain":"billing","query":"verify gross tare readings and bill of lading","expected":"WEIGHT"},
+  {"domain":"billing","query":"scale slip never arrived","expected":"TICKET"},
+  {"domain":"billing","query":"price per tonne differs from purchase order","expected":"PRICE"},
+  {"domain":"billing","query":"carrier accessorial invoice","expected":null},
+  {"domain":"freight","query":"customer contract price purchase order","expected":null}
+]
