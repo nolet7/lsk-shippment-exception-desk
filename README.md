@@ -1,5 +1,19 @@
 # LSK Shipment Exception Desk
 
+**Branch: `pilot` · Cloud Run pilot with Storage snapshots**
+
+Runs the read-only FDE viewer on Cloud Run and reads a published Operations snapshot from Cloud Storage. Source updates become visible after a new snapshot is uploaded. Follow the [Cloud Run pilot runbook](deploy/pilot/README.md).
+
+## Choose a branch
+
+| Branch | What to use it for |
+| --- | --- |
+| [`main`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/main) | Local training baseline |
+| [`deploy/gcloud-legacy`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/deploy/gcloud-legacy) | Legacy Operations on Compute Engine |
+| [`poc`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/poc) | Read-only FDE PoC beside Operations |
+| [`pilot`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/pilot) | Cloud Run pilot with Storage snapshots |
+| [`enterprise`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/enterprise) | GKE enterprise staging with Vertex AI |
+
 A bulk sugar distributor needs two answers before cutoff. Can Finance bill the customer for the shipped quantity? Can it release the carrier invoice at the contracted rate? The CTO asked for a single-site, flat-rate-lane proof of concept that shows the evidence, the responsible person and a separate recommendation for each decision.
 
 ## Google Cloud pilot
@@ -31,21 +45,108 @@ The GCP viewer runs a **multi-agent investigation**. A coordinator dispatches bi
 3. After simulating confirmation from the Chief Scales Clerk, enter 40,000 kg gross and 16,000 kg tare in Weighbridge. Refresh and investigate again. Billing becomes ready for Finance review. The freight dispute remains open.
 4. In Financial Operations, the reviewer records the two decisions and rationale. Compare that journal with the suggestions in the viewer. Reopening or refreshing the viewer alone never grants approval.
 
-## Repository map
+## Project structure and file responsibilities
 
-| Directory | Responsibility |
-|---|---|
-| `src/operations/` | Five departmental applications, validation and durable SQLite revisions |
-| [`src/agents/`](src/agents) | Coordinator and concurrent billing and freight specialists |
-| [`src/rag/`](src/rag) | Live scoped passage retrieval and standalone procedure lookup |
-| [`src/ml/`](src/ml) | Synthetic cutoff-risk model, features and scoring |
-| [`src/llm/`](src/llm) | OpenRouter and Vertex planning adapters, provider limits and plan caching |
-| [`src/guardrails/`](src/guardrails) | Plan schema, tool allowlist and citation verification |
-| [`src/observability/`](src/observability) | Per-case live activity and persistent dashboard metrics |
-| [`src/pipeline/`](src/pipeline) | Shared deterministic financial reconciliation |
-| `src/showcase.py` | Authenticated GCP queue, case comparison and investigation handoff |
-| `src/app.py`, `src/ui.py` | Three workshop API entry points and Streamlit client |
-| `data/`, `demos/`, `labs/` | Reference procedures, synthetic scenarios, traffic and learning exercises |
-| `deploy/gcloud/`, `deploy/poc/` | Legacy and viewer release, verification and access |
-| `tests/`, `tests/browser/` | Workflow, API, persistence and browser regression checks |
-| `docs/architecture/`, `docs/capstone/`, `delivery/` | Design, evidence, ownership and assessment |
+Paths below are relative to this branch. Use the branch runbook above for deployment and access steps.
+
+### Application and business records
+
+| File | Responsibility |
+| --- | --- |
+| [`src/__init__.py`](src/__init__.py) | Declares the Python application package. |
+| [`src/app.py`](src/app.py) | Defines FastAPI entry points for checks, cutoff risk and evidence lookup. Reads the versioned Operations packet when the local services run separately. Delegates calculations and retrieval to the shared pipeline packages. |
+| [`src/ui.py`](src/ui.py) | Combines the three API results in the local Streamlit desk and detects mixed source revisions. |
+| [`src/operations/__init__.py`](src/operations/__init__.py) | Declares the Operations package for the five departmental registers. |
+| [`src/operations/web.py`](src/operations/web.py) | Serves the operator UI and APIs for Orders, Dispatch, Weighbridge, Freight Audit and Financial Operations, including the read-only source export. |
+| [`src/operations/store.py`](src/operations/store.py) | Defines and validates register models and stores revision history in SQLite. Rejects stale edits and exports current upstream records. |
+| [`src/operations/register.html`](src/operations/register.html) | Contains the HTML shell shared by the register pages. |
+| [`src/operations/views.py`](src/operations/views.py) | Builds operator forms, summaries, validation messages and revision-history views. |
+| [`src/operations/portal.css`](src/operations/portal.css) | Styles the operator and review interfaces. |
+| [`src/operations/pilot_snapshot.py`](src/operations/pilot_snapshot.py) | Downloads a bounded, generation-pinned Cloud Storage snapshot and opens it read-only in SQLite. |
+| [`src/showcase.py`](src/showcase.py) | Serves the authenticated review queue, case views, investigation, chat, knowledge base and observability. Selects the source backend by deployment configuration. |
+| [`src/agent-chat.js`](src/agent-chat.js) | Posts questions and supported follow-ups without leaving the shipment page. |
+| [`src/agent-status.js`](src/agent-status.js) | Updates per-agent activity while a shipment investigation runs. |
+
+### Agent, ML and evidence pipeline
+
+| File | Responsibility |
+| --- | --- |
+| [`src/agents/__init__.py`](src/agents/__init__.py) | Declares the investigation-agent package. |
+| [`src/agents/coordinator.py`](src/agents/coordinator.py) | Admits and coordinates parallel Billing and Freight investigations on one shipment revision and combines the results. |
+| [`src/agents/specialists.py`](src/agents/specialists.py) | Builds domain-scoped findings, retrieves the relevant policy passages and validates optional model plans. |
+| [`src/agents/ask.py`](src/agents/ask.py) | Routes shipment questions by selected review role and topic, exposes read-only evidence tools and supplies local fallback answers. |
+| [`src/guardrails/__init__.py`](src/guardrails/__init__.py) | Declares the model guardrails package. |
+| [`src/guardrails/plan.py`](src/guardrails/plan.py) | Defines the plan schema and validates tool names, exception coverage, source references and policy citations. |
+| [`src/llm/__init__.py`](src/llm/__init__.py) | Declares the model integration package. |
+| [`src/llm/planner.py`](src/llm/planner.py) | Adapts provider responses to validated specialist plans and limits concurrent model calls. Supports cached batch plans. |
+| [`src/llm/tool_chat.py`](src/llm/tool_chat.py) | Runs a bounded tool-call exchange, verifies each request and assembles answers from authorized tool results. |
+| [`src/ml/__init__.py`](src/ml/__init__.py) | Declares the ML scoring package. |
+| [`src/ml/cutoff_risk.py`](src/ml/cutoff_risk.py) | Builds a synthetic logistic model, derives shipment features and scores cutoff risk. |
+| [`src/observability/__init__.py`](src/observability/__init__.py) | Declares the operational telemetry package. |
+| [`src/observability/agent_activity.py`](src/observability/agent_activity.py) | Tracks recent per-agent state in process memory for the case UI. |
+| [`src/observability/telemetry.py`](src/observability/telemetry.py) | Records investigation and chat outcomes, policy references, timing and provider receipts using the configured deployment backend. |
+| [`src/pipeline/__init__.py`](src/pipeline/__init__.py) | Declares the reconciliation pipeline package. |
+| [`src/pipeline/checks.py`](src/pipeline/checks.py) | Applies deterministic ticket, weight, price and freight rules and produces separate billing and payable recommendations. |
+| [`src/rag/__init__.py`](src/rag/__init__.py) | Declares the retrieval package. |
+| [`src/rag/evidence.py`](src/rag/evidence.py) | Loads versioned procedures and matches evidence questions to shipment exceptions. |
+| [`src/rag/retrieval.py`](src/rag/retrieval.py) | Ranks approved procedure passages within a specific domain and exception scope. |
+
+### Build and deployment
+
+| File | Responsibility |
+| --- | --- |
+| [`Dockerfile`](Dockerfile) | Builds the shared Python image for the local Compose services. |
+| [`compose.yaml`](compose.yaml) | Defines the Operations and local FDE containers, ports, dependencies and SQLite volume. |
+| [`requirements.txt`](requirements.txt) | Lists local Python application and workshop dependencies. |
+| [`.github/workflows/check.yml`](.github/workflows/check.yml) | Runs the Python test suite, lint and the Operations browser checks. |
+| [`.gitignore`](.gitignore) | Excludes generated files and developer-local artifacts from Git. |
+| [`.gitattributes`](.gitattributes) | Defines repository line-ending rules for cross-platform deployment. |
+| [`deploy/gcloud/README.md`](deploy/gcloud/README.md) | Explains legacy VM deployment, operator access and operations checks. |
+| [`deploy/gcloud/deploy.sh`](deploy/gcloud/deploy.sh) | Provisions the legacy Compute Engine setup and uploads the release through IAP SSH. |
+| [`deploy/gcloud/install.sh`](deploy/gcloud/install.sh) | Installs and switches the legacy release on the VM and runs readiness checks. |
+| [`deploy/gcloud/lsk-legacy.service`](deploy/gcloud/lsk-legacy.service) | Defines the legacy Operations systemd service. |
+| [`deploy/gcloud/requirements.txt`](deploy/gcloud/requirements.txt) | Lists Python dependencies for the legacy VM application. |
+| [`deploy/gcloud/smoke.py`](deploy/gcloud/smoke.py) | Exercises the legacy HTTP register workflow and verification against a demo shipment. |
+| [`deploy/poc/README.md`](deploy/poc/README.md) | Explains the read-only VM PoC rollout, local proxy access and model configuration. |
+| [`deploy/poc/deploy.sh`](deploy/poc/deploy.sh) | Packages and uploads the FDE viewer release to the VM. |
+| [`deploy/poc/install.sh`](deploy/poc/install.sh) | Installs the viewer release and verifies the queue, knowledge base and observability endpoints. |
+| [`deploy/poc/configure-ai.sh`](deploy/poc/configure-ai.sh) | Prompts for a model and credential and configures the VM viewer's provider. |
+| [`deploy/poc/lsk-poc.service`](deploy/poc/lsk-poc.service) | Defines the viewer's systemd service, read-only ledger access and separate telemetry state. |
+| [`deploy/poc/requirements.txt`](deploy/poc/requirements.txt) | Lists the viewer's VM dependencies. |
+| [`deploy/pilot/README.md`](deploy/pilot/README.md) | Explains Cloud Run setup, snapshot publication, service access and pilot acceptance. |
+| [`deploy/pilot/Dockerfile`](deploy/pilot/Dockerfile) | Builds the non-root container for the Cloud Run viewer. |
+| [`deploy/pilot/requirements.txt`](deploy/pilot/requirements.txt) | Lists Cloud Run runtime dependencies, including the Cloud Storage client. |
+| [`deploy/pilot/deploy.sh`](deploy/pilot/deploy.sh) | Builds and deploys the pilot container to Cloud Run with private IAM access as the deployment default. |
+| [`deploy/pilot/snapshot.py`](deploy/pilot/snapshot.py) | Builds a synthetic SQLite snapshot or exports approved training shipments from an existing ledger. |
+
+### Fixtures, demos and learning material
+
+| File | Responsibility |
+| --- | --- |
+| [`data/registers.json`](data/registers.json) | Seeds synthetic sales, dispatch, scale, freight and accounting records. |
+| [`data/procedures.json`](data/procedures.json) | Contains sample operating procedures used by evidence lookup and policy retrieval. |
+| [`demos/README.md`](demos/README.md) | Documents training scenarios, expected outcomes and the traffic replay. |
+| [`demos/load_shipments.py`](demos/load_shipments.py) | Loads and verifies repeatable demo shipment cohorts through Operations. |
+| [`demos/traffic.py`](demos/traffic.py) | Simulates shipment traffic, corrections and journal activity at a configurable pace. |
+| [`labs/demo.py`](labs/demo.py) | Runs a guided local walkthrough against sample shipments. |
+| [`labs/track.py`](labs/track.py) | Records a model experiment through the optional MLflow workflow. |
+| [`labs/retrieval/evaluate.py`](labs/retrieval/evaluate.py) | Evaluates the optional dense retrieval experiment separately from the desk runtime. |
+| [`labs/retrieval/requirements.txt`](labs/retrieval/requirements.txt) | Lists dependencies for the retrieval experiment. |
+| [`docs/LSK_Shipment_Capstone_Field_Guide.pdf`](docs/LSK_Shipment_Capstone_Field_Guide.pdf) | Contains the capstone plan, exercises and pilot expectations. |
+| [`docs/architecture/agent-review.md`](docs/architecture/agent-review.md) | Documents the AI workflow, component boundaries, guardrails and operational limits. |
+| [`docs/architecture/workflows.md`](docs/architecture/workflows.md) | Maps application and deployment workflows and service responsibilities. |
+| [`docs/capstone/coverage.md`](docs/capstone/coverage.md) | Tracks delivery stages, role ownership and curriculum coverage. |
+| [`docs/local-workshop.md`](docs/local-workshop.md) | Provides the local setup and walkthrough for the separate FDE services. |
+| [`delivery/assessment.md`](delivery/assessment.md) | Contains training assessments, interview prompts and delivery playbooks. |
+
+### Tests
+
+| File | Responsibility |
+| --- | --- |
+| [`tests/test_operations.py`](tests/test_operations.py) | Tests register validation, record revisions and Operations API behavior. |
+| [`tests/test_workflow.py`](tests/test_workflow.py) | Tests the local reconciliation, risk and evidence service contracts. |
+| [`tests/test_legacy_restart.py`](tests/test_legacy_restart.py) | Checks persisted Operations behavior across a restart. |
+| [`tests/browser/portal.py`](tests/browser/portal.py) | Exercises the operator portal in a browser. |
+| [`tests/test_showcase.py`](tests/test_showcase.py) | Tests the FDE viewer, case evidence, agent chat, revision checks and observability. |
+| [`tests/test_capstone_acceptance.py`](tests/test_capstone_acceptance.py) | Checks expected billing and payable outcomes across the published demo cases. |
+| [`tests/test_pilot_snapshot.py`](tests/test_pilot_snapshot.py) | Checks that the pilot can use published snapshot bytes in read-only mode. |
