@@ -1,5 +1,19 @@
 # LSK Shipment Exception Desk
 
+**Branch: `main` · Local training baseline**
+
+Runs the five Operations registers and the optional checks, risk, evidence and Streamlit services through Docker Compose. Start with the local run steps below.
+
+## Choose a branch
+
+| Branch | What to use it for |
+| --- | --- |
+| [`main`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/main) | Local training baseline |
+| [`deploy/gcloud-legacy`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/deploy/gcloud-legacy) | Legacy Operations on Compute Engine |
+| [`poc`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/poc) | Read-only FDE PoC beside Operations |
+| [`pilot`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/pilot) | Cloud Run pilot with Storage snapshots |
+| [`enterprise`](https://github.com/nolet7/lsk-shippment-exception-desk/tree/enterprise) | GKE enterprise staging with Vertex AI |
+
 LSK is a fictional bulk sugar distributor. Its staff already have software to enter customer orders, issue bills of lading, record scale readings, check carrier invoices and keep a manual accounting journal. A shipment ID connects the departments. A clerk still has to open four registers, compare their records and decide whether to hold customer billing, the carrier payable, or both.
 
 **CTO mandate.** Give reviewers one evidence-backed view of a shipment and a prioritized exception queue workflow. Keep departmental staff responsible for corrections and Finance responsible for financial decisions. Start on one site and one flat-rate lane. The runnable desk scores individual shipments; portfolio-wide queue sorting is a pilot task.
@@ -58,3 +72,47 @@ For the live walkthrough set the same two credentials in every terminal. Start t
 Read [the LSK field guide](docs/LSK_Shipment_Capstone_Field_Guide.pdf) for the 13-module plan, engineering review, inputs, pilot gates and solo freight-accrual assignment. [Delivery and assessment](delivery/assessment.md) contains five playbooks, two exams and interview questions. The first deployment is a synthetic training exercise. Month-end replay, fine-grained identities, field-level access, cloud rollout and dense/generative retrieval are extension work. The rules assume one sales line and a flat freight rate. Validate tolerances and contract terms before expanding the scope.
 
 Stop the demo with **docker compose --profile fde down**. The named volume retains entered records.
+
+## Project structure and file responsibilities
+
+Paths below are relative to this branch. Use the branch runbook above for deployment and access steps.
+
+### Application and business records
+
+| File | Responsibility |
+| --- | --- |
+| [`src/__init__.py`](src/__init__.py) | Declares the Python application package. |
+| [`src/app.py`](src/app.py) | Defines FastAPI entry points for checks, cutoff risk and evidence lookup. Reads the versioned Operations packet when the local services run separately. Contains the reconciliation, risk scoring and evidence logic in this baseline. |
+| [`src/ui.py`](src/ui.py) | Combines the three API results in the local Streamlit desk and detects mixed source revisions. |
+| [`src/operations/__init__.py`](src/operations/__init__.py) | Declares the Operations package for the five departmental registers. |
+| [`src/operations/web.py`](src/operations/web.py) | Serves the operator UI and APIs for Orders, Dispatch, Weighbridge, Freight Audit and Financial Operations, including the read-only source export. |
+| [`src/operations/store.py`](src/operations/store.py) | Defines and validates register models and stores revision history in SQLite. Rejects stale edits and exports current upstream records. |
+| [`src/operations/register.html`](src/operations/register.html) | Contains the HTML shell shared by the register pages. |
+
+### Build and deployment
+
+| File | Responsibility |
+| --- | --- |
+| [`Dockerfile`](Dockerfile) | Builds the shared Python image for the local Compose services. |
+| [`compose.yaml`](compose.yaml) | Defines the Operations and local FDE containers, ports, dependencies and SQLite volume. |
+| [`requirements.txt`](requirements.txt) | Lists local Python application and workshop dependencies. |
+| [`.github/workflows/check.yml`](.github/workflows/check.yml) | Runs the Python test suite. |
+| [`.gitignore`](.gitignore) | Excludes generated files and developer-local artifacts from Git. |
+
+### Fixtures, demos and learning material
+
+| File | Responsibility |
+| --- | --- |
+| [`data/registers.json`](data/registers.json) | Seeds synthetic sales, dispatch, scale, freight and accounting records. |
+| [`data/procedures.json`](data/procedures.json) | Contains sample operating procedures used by evidence lookup and policy retrieval. |
+| [`labs/demo.py`](labs/demo.py) | Runs a guided local walkthrough against sample shipments. |
+| [`labs/track.py`](labs/track.py) | Records a model experiment through the optional MLflow workflow. |
+| [`docs/LSK_Shipment_Capstone_Field_Guide.pdf`](docs/LSK_Shipment_Capstone_Field_Guide.pdf) | Contains the capstone plan, exercises and pilot expectations. |
+| [`delivery/assessment.md`](delivery/assessment.md) | Contains training assessments, interview prompts and delivery playbooks. |
+
+### Tests
+
+| File | Responsibility |
+| --- | --- |
+| [`tests/test_operations.py`](tests/test_operations.py) | Tests register validation, record revisions and Operations API behavior. |
+| [`tests/test_workflow.py`](tests/test_workflow.py) | Tests the local reconciliation, risk and evidence service contracts. |
