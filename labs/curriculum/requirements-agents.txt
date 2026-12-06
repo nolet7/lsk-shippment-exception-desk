@@ -1,0 +1,4 @@
+langchain-core>=1,<2
+llama-index-core>=0.12,<1
+gradio>=5,<7
+black>=24,<27
