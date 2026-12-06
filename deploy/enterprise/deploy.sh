@@ -12,6 +12,7 @@ export VERTEX_LOCATION=${VERTEX_LOCATION:-us-central1}
 : "${VERTEX_MODEL:?Select an active tool-capable Gemini model in VERTEX_LOCATION}"
 export VERTEX_MODEL
 root=$(cd "$(dirname "$0")/../.." && pwd)
+source "$root/deploy/enterprise/python.sh"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 commit=$(git -C "$root" rev-parse HEAD)
@@ -23,6 +24,6 @@ gcloud builds submit "$stage" --project="$PROJECT_ID" --tag="$ENTERPRISE_IMAGE"
 gcloud container clusters get-credentials "$GKE_CLUSTER" --project="$PROJECT_ID" --location="$GKE_LOCATION"
 kubectl get namespace lsk-enterprise >/dev/null
 kubectl -n lsk-enterprise get secret lsk-runtime >/dev/null
-envsubst '$PROJECT_ID $VERTEX_LOCATION $VERTEX_MODEL $ENTERPRISE_IMAGE $CLOUD_SQL_INSTANCE $IAP_AUDIENCE $ENTERPRISE_RUNTIME_SA' \
+"${python_cmd[@]}" "$stage/deploy/enterprise/render.py" \
   < "$stage/deploy/enterprise/workload.yaml" | kubectl -n lsk-enterprise apply -f -
 kubectl -n lsk-enterprise rollout status deployment/shipment-desk --timeout=300s
