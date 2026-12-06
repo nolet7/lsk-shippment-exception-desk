@@ -1,45 +1,40 @@
-# LSK Shipment Exception Desk pilot
+# LSK Cloud Run pilot
 
-Run a supervised, synthetic-data pilot on a dedicated Google Compute Engine VM. The five Operations apps own orders, dispatch, scale records, carrier invoices and Finance decisions. The FDE desk reads the same versioned ledger and provides an exception queue, specialist agents, grounded chat and observability. This release is a single-VM pilot with shared training credentials.
+The FDE desk runs on a private Cloud Run service. Sales, Dispatch, Weighbridge, Freight Audit and Financial Operations continue to own their records and decisions. Cloud Run reads a published, allowlisted Operations snapshot from Cloud Storage. Publishing a newer snapshot is a separate operator step. There is no VM in this deployment path.
 
-## Release stages
+| Stage | Acceptance evidence |
+|---|---|
+| Baseline | Time a manual case review in the existing Operations apps. Record the source revisions. |
+| Assisted review | Confirm the FDE shows the same source revisions, independent billing and freight recommendations, and cited evidence. |
+| Human handoff | In Operations, record a decision or source correction. Publish a new approved snapshot and confirm the desk shows the updated revision. |
+| Pilot review | Check Cloud Logging for live tool activity and fallback events. Compare manual and assisted timing before asking Finance to expand. |
 
-| Stage | Operator action | Acceptance evidence |
-|---|---|---|
-| Baseline | Open one shipment in all five Operations apps. | Record what each team captures and how long manual reconciliation takes. |
-| Assisted review | Compare that shipment in the FDE desk and run the relevant agent. | Show both financial proposals, supporting IDs and procedure, and the tool receipt when OpenRouter succeeds. |
-| Business handoff | Record a decision in Financial Operations and verify it in the viewer. | Confirm only the operator journal changed and a source correction produces a new revision. |
-| Pilot decision | Review chat fallbacks, latency, citation coverage, and measured manual versus assisted review time. | Record a go, hold, or stop decision with evidence. The pilot does not change payment or billing workflows. |
+## Prepare Google Cloud
 
-## Deploy
+Use a billing-enabled sandbox project and enable Cloud Run, Cloud Build, Artifact Registry, Cloud Storage and Secret Manager. Prepare a private bucket, a dedicated Cloud Run runtime service account, and a Secret Manager secret containing a random signing value. Grant that service account Storage Object Viewer on the snapshot bucket and Secret Manager Secret Accessor on the signing secret. Grant named reviewers Cloud Run Invoker on the deployed service. The Windows user may use the local service proxy from WSL.
 
-From the pilot repository or branch root, use Bash with Git and an authenticated Google Cloud CLI. Use an account with the required Compute Engine, network, service enablement and IAP SSH permissions on a billing-enabled sandbox project.
+Use only approved training records. To build a fresh example snapshot, install the root Python requirements and run:
 
 ```bash
-export PROJECT_ID=ai-platform-lab-509800 ZONE=us-central1-a
+python -m deploy.pilot.snapshot --output /tmp/lsk-pilot-seed.db
+gcloud storage cp /tmp/lsk-pilot-seed.db gs://YOUR_PRIVATE_BUCKET/pilot.db
+```
+
+To publish current approved demo revisions, pass `--source /path/to/approved-ledger-copy.db` and a fresh output path. The exporter copies only the configured training IDs and preserves their revision history. Upload to the same object to refresh the pilot. Dates, notes and record contents within those training IDs are included, so review the source first.
+
+## Deploy and verify
+
+```bash
+export PROJECT_ID=ai-platform-lab-509800 REGION=us-central1
+export SNAPSHOT_URI=gs://YOUR_PRIVATE_BUCKET/pilot.db
+export PILOT_SERVICE_ACCOUNT=lsk-pilot@YOUR_PROJECT.iam.gserviceaccount.com
+export PILOT_SIGNING_SECRET=lsk-pilot-signing
 bash deploy/pilot/deploy.sh
+gcloud run services proxy lsk-pilot-desk --project="$PROJECT_ID" --region="$REGION" --port=8210
 ```
 
-The wrapper targets `lsk-pilot` only. It provisions its own VPC, IAP SSH firewall rule and Debian e2-small VM, then installs and checks Operations and the read-only viewer. The existing PoC VM can run alongside it. The pilot has its own persistent SQLite ledger and telemetry store. Reruns reuse the labeled VM and its disk. Operations source data stays on the pilot disk.
+Cloud Run IAM authenticates the viewer. Keep the Invoker IAM check enabled and the service private. The secret signs revision-bound actions. For OpenRouter tool calling, grant the runtime account access to a separate key secret and set `OPENROUTER_SECRET` and optionally `OPENROUTER_MODEL` before deploying.
 
-In a separate terminal, open both tunnels. Local ports 8200 and 8210 allow the pilot to run alongside local PoC tunnels.
+Open [the FDE desk](http://127.0.0.1:8210/) while the proxy is open. The built-in seed includes S-1042. Ask why carrier payable is on hold and check the cited invoice, rate card and procedure. Open `/observability` after asking. The dashboard's local cache resets on instance replacement. Use the Cloud Logging filter `resource.type="cloud_run_revision" resource.labels.service_name="lsk-pilot-desk" jsonPayload.event="pilot_review"` for the durable operational events, subject to the project's log retention settings.
 
-```bash
-gcloud compute ssh lsk-pilot --project="$PROJECT_ID" --zone="$ZONE" --tunnel-through-iap -- \
-  -N -L 127.0.0.1:8200:127.0.0.1:8100 -L 127.0.0.1:8210:127.0.0.1:8110
-```
-
-Use **operator** on [Operations](http://127.0.0.1:8200/) and **viewer** on the [FDE desk](http://127.0.0.1:8210/). Retrieve the generated passwords privately via owner SSH from `/etc/lsk-legacy.env` and `/etc/lsk-poc.env` respectively. For reviewed demo data only, optionally use `sudo bash /opt/lsk-poc/current/deploy/poc/configure-ai.sh openrouter` inside the VM to enable model tool calling. The workflow also works with local evidence lookup.
-
-Load and verify demo cohort A through the Operations API over the tunnel:
-
-```bash
-python -m demos.load_shipments load --port 8200
-python -m demos.load_shipments verify --port 8200
-```
-
-Open [DEMO-A-2002](http://127.0.0.1:8210/case/DEMO-A-2002). Ask why the payable is held. Expect a $75 variance and a freight policy citation. Check [agent observability](http://127.0.0.1:8210/observability) for the executed tool, provider receipt or fallback. Open [Financial Operations](http://127.0.0.1:8200/apps/accounting?case=DEMO-A-2002) to practice the human handoff.
-
-## Operations
-
-Record the VM name, zone, release commit, fixture batch and runtime evidence. Use `systemctl status lsk-legacy lsk-poc` and `journalctl -u lsk-poc` on the VM to diagnose a failed service. The existing installers run smoke checks and attempt rollback on failed readiness. Keep the separate pilot VM stopped between sessions if it is idle. Its disk persists and may incur storage charges. See the [architecture](../../docs/architecture/workflows.md) and [delivery gates](../../docs/capstone/coverage.md) for the limits of a single-VM pilot.
+The pilot limits scaling to one instance. Cloud Run, builds, storage and external model calls may incur charges. Continue to use the existing Operations portal for editing and Finance decisions.

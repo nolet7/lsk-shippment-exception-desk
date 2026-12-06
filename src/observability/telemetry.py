@@ -46,6 +46,9 @@ def record_chat(case, role, revision, elapsed_ms, result):
 
 
 def write_event(case, outcome, reports):
+    if os.getenv("LSK_PILOT_SNAPSHOT"):
+        # Cloud Run collects stdout. Keep the UI cache disposable and the operational record in Cloud Logging.
+        print(json.dumps({"event": "pilot_review", "shipment": case, "outcome": outcome, "reports": reports}), flush=True)
     try:
         with closing(database()) as db, db:
             db.execute("INSERT INTO events(shipment,outcome,reports) VALUES (?,?,?)",

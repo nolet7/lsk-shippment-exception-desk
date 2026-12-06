@@ -4,7 +4,7 @@ A bulk sugar distributor needs two answers before cutoff. Can Finance bill the c
 
 ## Google Cloud pilot
 
-This pilot release pairs the five existing Operations apps with a read-only FDE desk in an isolated Google Cloud environment. Start with the [pilot deployment and acceptance runbook](deploy/pilot/README.md). Its staged walkthrough follows the UnderCover example's progression from baseline operation to assisted review, human handoff and deployment verification.
+This pilot runs the read-only FDE desk on Cloud Run using approved Operations snapshots. The existing apps remain the system of record. Start with the [pilot deployment and acceptance runbook](deploy/pilot/README.md). Its staged walkthrough follows the UnderCover example's progression from baseline operation to assisted review, human handoff and deployment verification.
 
 ## Live AI workflow
 
