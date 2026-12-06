@@ -9,7 +9,8 @@ set -euo pipefail
 : "${ENTERPRISE_RUNTIME_SA:?Set the workload identity Google service account}"
 export PROJECT_ID CLOUD_SQL_INSTANCE IAP_AUDIENCE ENTERPRISE_RUNTIME_SA
 export VERTEX_LOCATION=${VERTEX_LOCATION:-us-central1}
-export VERTEX_MODEL=${VERTEX_MODEL:-gemini-2.5-flash}
+: "${VERTEX_MODEL:?Select an active tool-capable Gemini model in VERTEX_LOCATION}"
+export VERTEX_MODEL
 root=$(cd "$(dirname "$0")/../.." && pwd)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT

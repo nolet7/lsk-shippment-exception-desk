@@ -30,7 +30,7 @@ flowchart TD
    python -m pip install -r deploy/enterprise/requirements.txt
    python -m deploy.enterprise.import_ledger --site north --source /path/to/approved.db
    ```
-4. Set `PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`, `CLOUD_SQL_INSTANCE`, `ENTERPRISE_IMAGE_REPO`, `ENTERPRISE_RUNTIME_SA` and `IAP_AUDIENCE`. Run `bash deploy/enterprise/deploy.sh`. Defaults are regional Vertex AI and `gemini-2.5-flash`; set `VERTEX_LOCATION` and `VERTEX_MODEL` for the approved model/location.
+4. Set `PROJECT_ID`, `GKE_CLUSTER`, `GKE_LOCATION`, `CLOUD_SQL_INSTANCE`, `ENTERPRISE_IMAGE_REPO`, `ENTERPRISE_RUNTIME_SA` and `IAP_AUDIENCE`. Run `bash deploy/enterprise/deploy.sh`. Set `VERTEX_MODEL` to an active, tool-capable Gemini model approved for the selected `VERTEX_LOCATION` (default `us-central1`). Validate the model against the [current regional catalog](https://cloud.google.com/vertex-ai/generative-ai/docs/learn/locations).
 5. For a new IAP backend, use a placeholder audience for the initial rollout so business requests fail closed. Set `TLS_CERT_NAME` to your pre-shared certificate name and `DESK_HOSTNAME` to your hostname. Render and apply [ingress.yaml](ingress.yaml) with `envsubst '$TLS_CERT_NAME $DESK_HOSTNAME' < deploy/enterprise/ingress.yaml | kubectl -n lsk-enterprise apply -f -`. When the load balancer is ready, point DNS to it, grant reviewer identities IAP access, copy the exact signed JWT audience from the IAP backend, and rerun the deployment with that value. If your GKE version or organization requires a custom IAP OAuth client, configure it on the BackendConfig before onboarding. `/healthz` returns process liveness only and exposes no shipment or dependency data.
 
 ## Acceptance gates

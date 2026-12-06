@@ -1,4 +1,5 @@
 """Run against an empty PostgreSQL test database with an administrator DSN."""
+import json
 import os
 from pathlib import Path
 
@@ -15,8 +16,9 @@ def main():
         admin.execute(Path("deploy/enterprise/schema.sql").read_text())
         admin.execute("INSERT INTO sites VALUES ('north'),('south')")
         admin.execute("INSERT INTO reviewer_sites VALUES ('reviewer-a','north'),('reviewer-b','south')")
-        fixture = ('sales', 'NORTH-101', 1, '{"order":"PO-1","product":"Sugar","ordered_kg":20,'
-                   '"po_usd_per_t":"5","contract_usd_per_t":"5","hours_to_cutoff":2}')
+        sale = {"order": "PO-1", "product": "Sugar", "ordered_kg": 20, "po_usd_per_t": "5",
+                "contract_usd_per_t": "5", "hours_to_cutoff": 2}
+        fixture = ("sales", "NORTH-101", 1, json.dumps(sale))
         with psycopg.connect(dsn) as ingest:
             ingest.execute("SET ROLE lsk_ingest")
             publish(ingest, "north", [fixture])
