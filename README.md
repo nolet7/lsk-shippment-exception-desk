@@ -1,5 +1,13 @@
 # LSK Shipment Exception Desk
 
+## Release evidence
+
+Review the [runtime source](https://github.com/nolet7/lsk-shippment-exception-desk/tree/enterprise) and [validation entry point](https://github.com/nolet7/lsk-shippment-exception-desk/blob/enterprise/.github/workflows/check.yml).
+
+Twenty-nine local tests and seven subtests passed on the enterprise branch. The workflow also defines portal and service checks.
+
+Exercise persistent store restore and identity separation against synthetic shipments in a deployment environment. Replay traffic across an upgrade and rollback and verify revision and approval consistency.
+
 **Branch: `main` · Local training baseline**
 
 Runs the five Operations registers and the optional checks, risk, evidence and Streamlit services through Docker Compose. Start with the local run steps below.

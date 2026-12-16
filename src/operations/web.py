@@ -3,6 +3,7 @@ import secrets
 from contextlib import asynccontextmanager
 from html import escape
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
@@ -14,9 +15,9 @@ from src.operations import store
 login = HTTPBasic()
 
 
-def operator(credentials: HTTPBasicCredentials = Depends(login)):
+def operator(credentials: Annotated[HTTPBasicCredentials, Depends(login)]):
     password = os.getenv("OPERATIONS_PASSWORD", "")
-    if not password or credentials.username != "operator" or not secrets.compare_digest(credentials.password, password):
+    if not password or credentials.username != "operator" or not secrets.compare_digest(credentials.password.encode("utf-8"), password.encode("utf-8")):
         raise HTTPException(401, "Operator credentials required", headers={"WWW-Authenticate": "Basic"})
 
 
@@ -48,22 +49,22 @@ def home():
 
 
 @app.get("/apps/{department}", response_class=HTMLResponse, dependencies=ui_auth)
-def workspace(department=Depends(register_name)):
+def workspace(department: Annotated[str, Depends(register_name)]):
     return (Path(__file__).parent / "register.html").read_text().replace("DEPARTMENT_TITLE", store.TITLES[department])
 
 
 @app.get("/api/registers/{department}", dependencies=ui_auth)
-def index(department=Depends(register_name)):
+def index(department: Annotated[str, Depends(register_name)]):
     return {"shipments": store.cases(department), "schema": store.REGISTERS[department].model_json_schema()}
 
 
 @app.get("/api/registers/{department}/{case_id}", dependencies=ui_auth)
-def read(case_id: str, department=Depends(register_name)):
+def read(case_id: str, department: Annotated[str, Depends(register_name)]):
     return store.history(department, case_id)
 
 
 @app.put("/api/registers/{department}/{case_id}", dependencies=ui_auth)
-def write(case_id: str, edit: Edit, department=Depends(register_name)):
+def write(case_id: str, edit: Edit, department: Annotated[str, Depends(register_name)]):
     import re
 
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60}", case_id):

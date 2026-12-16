@@ -91,7 +91,7 @@ def history(register, case_id):
     with closing(connect()) as db:
         rows = db.execute("SELECT revision,body,recorded_at FROM entries WHERE register=? AND shipment=? ORDER BY revision DESC",
                           (register, case_id)).fetchall()
-    return [dict(revision=v, record=json.loads(body), recorded_at=t) for v, body, t in rows]
+    return [{"revision": v, "record": json.loads(body), "recorded_at": t} for v, body, t in rows]
 
 
 def cases(register):
