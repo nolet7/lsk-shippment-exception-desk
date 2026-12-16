@@ -2,12 +2,11 @@
 import json
 import os
 import secrets
-import httpx
-from src.operations import store
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
+import httpx
 import numpy as np
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -15,6 +14,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+from src.operations import store
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 PROCEDURES = json.loads((DATA / "procedures.json").read_text())
@@ -107,7 +108,7 @@ def evidence(s: dict, question: str) -> dict:
 
 def authorize(x_api_key: str = Header(default="")):
     expected = os.getenv("DEMO_API_KEY")
-    if not expected or not secrets.compare_digest(expected, x_api_key):
+    if not expected or not secrets.compare_digest(expected.encode("utf-8"), x_api_key.encode("utf-8")):
         raise HTTPException(401, "Valid demo API key required")
 
 
